@@ -1,3 +1,4 @@
+import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
 import { useEffect, useMemo, useState } from 'react'
@@ -10,7 +11,7 @@ import { date, money, round2, today, toNumber } from '@/lib/format'
 import { amountInArabic, amountInEnglish } from '@/lib/words'
 import { nameOf, tr, usePrefs, useT } from '@/store/prefs'
 import { can, currency, useSession } from '@/store/session'
-import { navigate } from '@/store/workspace'
+import { navigate, useWorkspace } from '@/store/workspace'
 import { useTab, useTabTitle } from '@/workspace/TabContext'
 import { AccountPicker, LookupSelect, PartyPicker } from '@/components/Pickers'
 import { Button, ErrorBox, Field, Input, Kv, Money, NumberInput, Segmented, Select, Sheet, Spinner } from '@/components/ui'
@@ -59,7 +60,7 @@ export default function VoucherEditor() {
   useTabTitle(voucher ? `${tr(meta.ar, meta.en)} ${voucher.number.startsWith('D-') ? t('مسودة', 'draft') : voucher.number}` : undefined)
 
   useEffect(() => {
-    if (!voucher) return
+    if (!voucher || useWorkspace.getState().tabs.find(frame => frame.id === tab.tabId)?.dirty) return
     setForm({
       date: voucher.date?.slice(0, 10), party_id: voucher.party_id, party_account: null, account_id: voucher.account_id, cost_center_id: voucher.cost_center_id,
       cash_account_id: voucher.cash_account_id, to_cash_account_id: voucher.to_cash_account_id, amount: toNumber(voucher.amount), tax_rate_id: voucher.tax_rate_id,
@@ -135,12 +136,13 @@ export default function VoucherEditor() {
 
   const save = async (post: boolean) => {
     if (!validate()) return
-    if (post && !(await confirmDialog({ title: t('ترحيل السند؟', 'Post this voucher?'), message: `${money(form.amount)} ${currency()} — ${locale === 'ar' ? amountInArabic(toNumber(form.amount), currency()) : amountInEnglish(toNumber(form.amount), currency())}` }))) return
+    if (post && !(await confirmDialog({ title: t('تأكيد حركة الأموال؟', 'Confirm this money movement?'), message: `${money(form.amount)} ${currency()} — ${locale === 'ar' ? amountInArabic(toNumber(form.amount), currency()) : amountInEnglish(toNumber(form.amount), currency())}` }))) return
     setBusy(true)
     try {
       const r = id ? await api.put(`/vouchers/${id}`, body(post)) : await api.post('/vouchers', body(post))
       custom.acceptSaved(r.data)
       tab.setDirty(false)
+      await recovery.clear()
       invalidate('/vouchers', '/cash-accounts', '/parties', '/documents', '/reports', '/cheques')
       toast.success(post ? t('تم ترحيل السند', 'Voucher posted') : t('تم حفظ المسودة', 'Draft saved'))
       if (post && r.data.status === 'posted' && can('vouchers.manage')) {
@@ -156,12 +158,15 @@ export default function VoucherEditor() {
     }
   }
 
+  const recovery = useRecoverableDraft(`voucher:${kind}:${id ?? tab.tabId}`, { form, cheque, alloc, allocMode, custom: custom.values }, draft => { setForm(draft.form); setCheque(draft.cheque); setAlloc(draft.alloc); setAllocMode(draft.allocMode); custom.setValues(draft.custom); tab.setDirty(true) }, editable && (!id || Boolean(data?.data)))
+
   if (id && isLoading) return <Spinner />
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} onRetry={() => { void refetch() }} />
   const words = toNumber(form.amount) > 0 ? (locale === 'ar' ? amountInArabic(toNumber(form.amount), currency()) : amountInEnglish(toNumber(form.amount), currency())) : ''
 
   return (
     <div className="pb-8">
+      <div className="px-5 pt-3">{recovery.banner}</div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-3" style={{ borderBottom: '1px solid var(--rule)' }}>
         <div className="flex items-center gap-3">
@@ -172,9 +177,9 @@ export default function VoucherEditor() {
           {voucher?.cheque && <Button icon={ExternalLink} onClick={() => navigate(`/finance/cheques/${voucher.cheque.id}`)}>{t('الشيك', 'Cheque')} {voucher.cheque.number}</Button>}
           {voucher?.journal_entry_id && can('finance.reports') && <Button variant="ghost" onClick={() => navigate(`/finance/journals/${voucher.journal_entry_id}`)}>{t('القيد', 'Entry')}</Button>}
           {voucher && voucher.status !== 'draft' && <Button icon={Printer} onClick={() => printElement(<VoucherPrint voucher={voucher} />, { paper: 'A5', title: voucher.number })}>{t('طباعة', 'Print')}</Button>}
-          {editable && voucher && <Button variant="ghost" icon={Trash2} onClick={async () => { if (await confirmDialog({ title: t('حذف المسودة؟', 'Delete this draft?'), danger: true })) { await api.del(`/vouchers/${voucher.id}`); invalidate('/vouchers'); tab.close() } }} aria-label={t('حذف', 'Delete')} />}
+          {editable && voucher && <Button variant="ghost" icon={Trash2} onClick={async () => { if (await confirmDialog({ title: t('حذف المسودة؟', 'Delete this draft?'), danger: true })) { await api.del(`/vouchers/${voucher.id}`); invalidate('/vouchers'); tab.setDirty(false); tab.close() } }} aria-label={t('حذف', 'Delete')} />}
           {editable && <Button icon={Save} loading={busy} onClick={() => save(false)} kbd="Ctrl+S">{t('حفظ مسودة', 'Save draft')}</Button>}
-          {editable && can('vouchers.post') && <Button variant="primary" icon={CheckCheck} loading={busy} onClick={() => save(true)} kbd="F9">{t('ترحيل', 'Post')}</Button>}
+          {editable && can('vouchers.post') && <Button variant="primary" icon={CheckCheck} loading={busy} onClick={() => save(true)} kbd="F9">{kind === 'receipt' ? t('تأكيد التحصيل', 'Confirm collection') : t('تأكيد الدفع', 'Confirm payment')}</Button>}
           {voucher?.status === 'posted' && can('vouchers.void') && <Button variant="ghost" icon={Ban} onClick={async () => {
             const reason = await reasonDialog({ title: t('إلغاء السند', 'Void voucher'), message: t('سيتم عكس القيد وإلغاء توزيع المبلغ على الفواتير.', 'The entry is reversed and invoice allocations are removed.') })
             if (!reason) return
@@ -216,13 +221,13 @@ export default function VoucherEditor() {
 
             {form.method === 'cheque' && kind !== 'transfer' && editable && (
               <div className="col-span-2 grid grid-cols-2 gap-3 rounded-md p-3" style={{ background: 'var(--sheet-2)', border: '1px dashed var(--rule-strong)' }}>
-                <Field label={t('رقم الشيك', 'Cheque no.')}><Input value={cheque.number} onChange={(e) => setCheque({ ...cheque, number: e.target.value })} dir="ltr" /></Field>
-                <Field label={t('تاريخ الاستحقاق', 'Due date')}><Input type="date" value={cheque.due_date} onChange={(e) => setCheque({ ...cheque, due_date: e.target.value })} /></Field>
+                <Field label={t('رقم الشيك', 'Cheque no.')}><Input value={cheque.number} onChange={(e) => { setCheque({ ...cheque, number: e.target.value }); tab.setDirty(true) }} dir="ltr" /></Field>
+                <Field label={t('تاريخ الاستحقاق', 'Due date')}><Input type="date" value={cheque.due_date} onChange={(e) => { setCheque({ ...cheque, due_date: e.target.value }); tab.setDirty(true) }} /></Field>
                 {kind === 'receipt' ? <>
-                  <Field label={t('البنك المسحوب عليه', 'Drawn on bank')}><Input value={cheque.bank_name} onChange={(e) => setCheque({ ...cheque, bank_name: e.target.value })} /></Field>
-                  <Field label={t('اسم الساحب', 'Drawer')}><Input value={cheque.drawer_name} placeholder={nameOf(party)} onChange={(e) => setCheque({ ...cheque, drawer_name: e.target.value })} /></Field>
+                  <Field label={t('البنك المسحوب عليه', 'Drawn on bank')}><Input value={cheque.bank_name} onChange={(e) => { setCheque({ ...cheque, bank_name: e.target.value }); tab.setDirty(true) }} /></Field>
+                  <Field label={t('اسم الساحب', 'Drawer')}><Input value={cheque.drawer_name} placeholder={nameOf(party)} onChange={(e) => { setCheque({ ...cheque, drawer_name: e.target.value }); tab.setDirty(true) }} /></Field>
                 </> : (
-                  <Field label={t('من حسابنا في بنك', 'From our bank account')} className="col-span-2"><LookupSelect kind="cash_accounts" value={cheque.cash_account_id} filter={(c) => c.type === 'bank'} onChange={(v) => setCheque({ ...cheque, cash_account_id: v })} /></Field>
+                <Field label={t('من حسابنا في بنك', 'From our bank account')} className="col-span-2"><LookupSelect kind="cash_accounts" value={cheque.cash_account_id} filter={(c) => c.type === 'bank'} onChange={(v) => { setCheque({ ...cheque, cash_account_id: v }); tab.setDirty(true) }} /></Field>
                 )}
                 <div className="col-span-2 muted text-[12px]">{kind === 'receipt' ? t('يدخل الشيك حافظة الشيكات ولا يؤثر على البنك حتى يتم تحصيله.', 'The cheque goes to the portfolio and reaches the bank only when collected.') : t('يُسجّل الشيك كأوراق دفع حتى يُصرف من البنك.', 'The cheque is held as notes payable until it clears the bank.')}</div>
               </div>
@@ -241,7 +246,7 @@ export default function VoucherEditor() {
                 {editable && toNumber(form.amount) > 0 && <Kv label={t('الرصيد بعد السند', 'Balance after')}><Money value={partyBalance + (kind === 'receipt' ? -1 : 1) * toNumber(form.amount)} paren colored /></Kv>}
               </Sheet>
             )}
-            <Sheet title={t('سداد الفواتير', 'Settle invoices')} actions={editable && invoices.length > 0 && <Segmented value={allocMode} onChange={(v) => { setAllocMode(v); if (v === 'manual' && !Object.keys(alloc).length) setAlloc(oldestFirst) }} options={[{ value: 'auto', label: t('الأقدم أولاً', 'Oldest first') }, { value: 'manual', label: t('يدوي', 'Manual') }, { value: 'none', label: t('دفعة مقدمة', 'On account') }]} />}>
+            <Sheet title={t('سداد الفواتير', 'Settle invoices')} actions={editable && invoices.length > 0 && <Segmented value={allocMode} onChange={(v) => { setAllocMode(v); tab.setDirty(true); if (v === 'manual' && !Object.keys(alloc).length) setAlloc(oldestFirst) }} options={[{ value: 'auto', label: t('الأقدم أولاً', 'Oldest first') }, { value: 'manual', label: t('يدوي', 'Manual') }, { value: 'none', label: t('دفعة مقدمة', 'On account') }]} />}>
               {!editable ? (
                 voucher?.allocations?.length ? (
                   <table className="ledger"><tbody>{voucher.allocations.map((a: any) => (
@@ -263,8 +268,8 @@ export default function VoucherEditor() {
                             <td className="amount"><Money value={open} /></td>
                             <td>{allocMode === 'manual' ? (
                               <div className="flex items-center gap-1">
-                                <NumberInput small value={alloc[inv.id] ?? ''} onChange={(v) => setAlloc({ ...alloc, [inv.id]: Math.min(v, open) })} />
-                                <button className="btn btn-ghost btn-sm btn-icon" title={t('سداد كامل', 'Settle in full')} onClick={() => setAlloc({ ...alloc, [inv.id]: open })}><Wand2 size={12} /></button>
+                                <NumberInput small value={alloc[inv.id] ?? ''} onChange={(v) => { setAlloc({ ...alloc, [inv.id]: Math.min(v, open) }); tab.setDirty(true) }} />
+                                <button className="btn btn-ghost btn-sm btn-icon" title={t('سداد كامل', 'Settle in full')} onClick={() => { setAlloc({ ...alloc, [inv.id]: open }); tab.setDirty(true) }}><Wand2 size={12} /></button>
                               </div>
                             ) : <span className="num block text-end">{preview[inv.id] ? money(preview[inv.id]) : '—'}</span>}</td>
                           </tr>
@@ -275,7 +280,7 @@ export default function VoucherEditor() {
                   <div className="px-4 py-2 text-[13px]" style={{ borderTop: '1px solid var(--rule)' }}>
                     <Kv label={t('موزع على فواتير', 'Allocated')}><Money value={allocMode === 'none' ? 0 : allocated} /></Kv>
                     <Kv label={t('على الحساب', 'On account')}><Money value={allocMode === 'none' ? form.amount : unallocated} className={unallocated < 0 ? 'neg' : ''} /></Kv>
-                    {allocMode === 'manual' && <Button size="sm" variant="ghost" className="mt-1" onClick={() => setAlloc(oldestFirst)}>{t('توزيع تلقائي على الأقدم', 'Fill oldest first')}</Button>}
+                    {allocMode === 'manual' && <Button size="sm" variant="ghost" className="mt-1" onClick={() => { setAlloc(oldestFirst); tab.setDirty(true) }}>{t('توزيع تلقائي على الأقدم', 'Fill oldest first')}</Button>}
                   </div>
                 </>
               )}

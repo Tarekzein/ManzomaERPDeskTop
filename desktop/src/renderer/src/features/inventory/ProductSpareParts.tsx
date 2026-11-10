@@ -2,7 +2,7 @@ import { Plus, Trash2 } from 'lucide-react'
 import { Button, Check, Field, FormSection, NumberInput } from '@/components/ui'
 import { ProductPicker } from '@/components/Pickers'
 import { nameOf, useT } from '@/store/prefs'
-import { navigate } from '@/store/workspace'
+import { openRelated } from '@/store/workspace'
 
 export interface SparePartRow {
   product_id: number | null
@@ -45,7 +45,7 @@ export function ProductSpareParts({ productId, enabled, rows, baseName, onChange
       </div>)}
       {!disabled && <div className="flex flex-wrap gap-2">
         <Button size="sm" icon={Plus} onClick={() => onChange(enabled, [...rows, { product_id: null, quantity_per_unit: 1 }])}>{t('إضافة قطعة غيار', 'Add spare part')}</Button>
-        <Button size="sm" variant="ghost" onClick={() => navigate('/inventory/products/new', { newTab: true })}>{t('إنشاء صنف لقطعة غيار', 'Create a spare-part item')}</Button>
+        <Button size="sm" variant="ghost" onClick={() => openRelated('/inventory/products/new', part => onChange(enabled, [...rows, { product_id: part.id, quantity_per_unit: 1, code: part.code, name: part.name, name_en: part.name_en, unit_name: part.base_unit?.name, unit_name_en: part.base_unit?.name_en }]))}>{t('إنشاء صنف لقطعة غيار', 'Create a spare-part item')}</Button>
       </div>}
       <p className="muted m-0 text-[12px]">{t('اختر أصنافاً مخزنية بدون تتبع مسلسل أو مكونات خاصة بها. مثال: ٥ مسامير لكل منتج تعني خصم ١٠ مسامير عند بيع منتجين.', 'Choose stock items without serial tracking or their own recipes. Example: 5 screws per product deducts 10 screws when selling 2 products.')}</p>
     </div>}

@@ -9,6 +9,8 @@ use Filament\Resources\Pages\ManageRecords;
 
 class ManageLicenses extends ManageRecords
 {
+    use Concerns\HandlesControlErrors;
+
     protected static string $resource = LicenseResource::class;
 
     protected function getHeaderActions(): array

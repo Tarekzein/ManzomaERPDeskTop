@@ -1,3 +1,5 @@
+import { useModalDraft } from '@/features/forms/useModalDraft'
+import { rowAction } from '@/components/rowAction'
 import { CustomFieldFilters } from '@/features/forms/CustomFieldFilters'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useDynamicFields, type FormSchema } from '@/features/forms/DynamicForm'
@@ -104,7 +106,7 @@ function MasterDataContent({ def }: { def: ResourceDef }) {
           <thead><tr>{listFields.map((f) => <th key={f.key}>{t(f.ar, f.en)}</th>)}{extraColumns.map((field) => <th key={field.key}>{t(field.label_ar, field.label_en)}</th>)}<th style={{ width: 80 }} /></tr></thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.id} onDoubleClick={() => setEditing(r)}>
+              <tr key={r.id} {...rowAction(() => setEditing(r))}>
                 {listFields.map((f) => <td key={f.key}>{show(r, f)}</td>)}{extraColumns.map((field) => <td key={field.key}>{Array.isArray(r.custom_fields?.[field.key]) ? r.custom_fields[field.key].join(', ') : String(r.custom_fields?.[field.key] ?? '')}</td>)}
                 <td>
                   <span className="flex justify-end gap-0.5">
@@ -129,12 +131,14 @@ function RecordForm({ def, row, onClose, onSaved }: { def: ResourceDef; row: any
   const blankOf = (f: FieldDef) => (f.type === 'bool' ? false : f.type === 'number' ? 0 : f.type && ['branch', 'user', 'category'].includes(f.type) ? null : '')
   const [form, setForm] = useState<any>(() => Object.fromEntries(def.fields.map((f) => [f.key, row[f.key] ?? blankOf(f)])))
   const [busy, setBusy] = useState(false)
+  const draft = useModalDraft(`master:${def.resource}:${row.id ?? 'new'}`, { form, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   const save = async () => {
     setBusy(true)
     try {
       const body = { ...Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v === '' ? null : v])), ...custom.payload() }
       if (row.id) await api.put(`/master/${def.resource}/${row.id}`, body)
       else await api.post(`/master/${def.resource}`, body)
+      await draft.complete()
       toast.success(t('تم الحفظ', 'Saved'))
       onSaved()
     } catch (e: any) {
@@ -145,8 +149,8 @@ function RecordForm({ def, row, onClose, onSaved }: { def: ResourceDef; row: any
     }
   }
   return (
-    <Modal title={`${t(def.ar, def.en)} — ${row.id ? t('تعديل', 'Edit') : t('جديد', 'New')}`} onClose={onClose} footer={<><Button onClick={onClose}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
-      {custom.renderRecord(form, setForm, DOMAIN_FORM_WIDGETS)}
-    </Modal>
+    <><Modal busy={busy} title={`${t(def.ar, def.en)} — ${row.id ? t('تعديل', 'Edit') : t('جديد', 'New')}`} onClose={draft.close} footer={<><Button onClick={draft.close}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
+      <div onChangeCapture={draft.mark}>{draft.banner}{custom.renderRecord(form, value => { setForm(value); draft.mark() }, DOMAIN_FORM_WIDGETS)}</div>
+    </Modal>{draft.guard}</>
   )
 }

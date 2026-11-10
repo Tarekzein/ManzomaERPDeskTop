@@ -47,9 +47,9 @@ export function PostDialog({ type, total, onClose, onPost, busy }: { type: Trade
     else if (isReturn && paying > 0) onPost({ refund: { amount: paying, cash_account_id: cashId, method: 'cash' } })
     else onPost({ print })
   }
-  return <Modal title={t('مراجعة وترحيل ', 'Review and post ') + docLabel(type)} busy={busy} onClose={onClose} footer={<>
+  return <Modal title={(type === 'sales_invoice' ? t('مراجعة البيع · ', 'Review sale · ') : t('مراجعة وتأكيد · ', 'Review and confirm · ')) + docLabel(type)} busy={busy} onClose={onClose} footer={<>
     <Button disabled={busy} onClick={onClose}>{t('رجوع', 'Back')}</Button>
-    <Button variant="primary" icon={Stamp} loading={busy} onClick={submit}>{t('تأكيد الترحيل', 'Confirm posting')} <span className="num">{money(total)}</span></Button>
+    <Button variant="primary" icon={Stamp} loading={busy} onClick={submit}>{type === 'sales_invoice' ? t('إتمام البيع', 'Complete sale') : type === 'purchase_invoice' ? t('تأكيد الشراء', 'Confirm purchase') : t('تأكيد', 'Confirm')} <span className="num">{money(total)}</span></Button>
   </>}>
     <fieldset disabled={busy} className="m-0 grid min-w-0 gap-5 border-0 p-0">
       <div className="post-summary"><span>{t('صافي المبلغ المستحق', 'Net amount due')}</span><strong className="num">{money(total)} <span className="text-[12px] font-medium">{currency()}</span></strong></div>
@@ -82,7 +82,7 @@ export function PostDialog({ type, total, onClose, onPost, busy }: { type: Trade
         {isInvoice && <div className="payment-balance"><span>{t('مدفوع الآن', 'Paid now')}: <strong className="num">{money(paying)}</strong></span><span>{t('المتبقي على الحساب', 'Remaining on account')}: <strong className="num">{money(Math.max(0, total - paying))}</strong></span></div>}
         {type === 'sales_invoice' && <Check checked={print} onChange={setPrint} label={t('طباعة إيصال حراري بعد الترحيل', 'Print a thermal receipt after posting')} />}
       </>}
-      <p className="m-0 text-[12px] muted">{t('بعد الترحيل يُحفظ المستند نهائياً. يمكن التصحيح بالإلغاء أو المرتجع حسب الصلاحيات.', 'Posting finalizes the document. Authorized corrections use voids or returns.')}</p>
+      <p className="m-0 text-[12px] muted">{type === 'sales_invoice' ? t('إتمام البيع يؤكد الفاتورة ويخصم المنتج وقطع الغيار المحددة من المخزن، ويسجل الدفعة المختارة. يمكن التصحيح بمرتجع أو إلغاء حسب الصلاحيات.', 'Completing the sale confirms the invoice, deducts the product and configured spare parts, and records the selected payment. Authorized corrections use returns or voids.') : t('التأكيد يسجل حركة المخزون والحسابات المناسبة للمستند. راجع الكميات والمبلغ وطريقة السداد قبل المتابعة.', 'Confirmation records the stock and accounting movements for this document. Review quantities, amount and payment before continuing.')}</p>
     </fieldset>
   </Modal>
 }

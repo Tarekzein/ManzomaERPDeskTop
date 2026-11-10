@@ -6,6 +6,7 @@ import { useWorkspace } from '@/store/workspace'
 import { useCan } from '@/store/session'
 import { nameOf, useT } from '@/store/prefs'
 import { MENU, QUICK_ACTIONS, menuItemVisible } from './routes'
+import { Modal } from '@/components/Dialogs'
 
 interface Entry {
   key: string
@@ -22,32 +23,33 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const [term, setTerm] = useState('')
   const [remote, setRemote] = useState<Entry[]>([])
   const [active, setActive] = useState(0)
+  const [searching, setSearching] = useState(false)
+  const [searchError, setSearchError] = useState('')
+  const [retry, setRetry] = useState(0)
 
   const screens = useMemo<Entry[]>(() => {
     const items = [...QUICK_ACTIONS, ...MENU.flatMap((g) => g.items)].filter((i) => menuItemVisible(i, allowed))
-    return items.map((i) => ({ key: i.path + i.en, label: t(i.ar, i.en), icon: i.icon, path: i.path }))
+    return [...new Map(items.map(item => [item.path, item])).values()].map((i) => ({ key: i.path + i.en, label: t(i.ar, i.en), icon: i.icon, path: i.path }))
   }, [allowed, t])
 
   useEffect(() => {
     const q = term.trim()
-    if (q.length < 2) {
-      setRemote([])
-      return
-    }
+    let cancelled = false
+    setRemote([]); setSearchError('')
+    if (q.length < 2) { setSearching(false); return }
+    setSearching(true)
     const timer = setTimeout(async () => {
-      const out: Entry[] = []
-      if (allowed(['customers.view', 'suppliers.view'])) {
-        const parties = await api.get('/parties', { search: q, per_page: 6 }).catch(() => ({ data: [] }))
-        parties.data.forEach((p: any) => out.push({ key: 'p' + p.id, label: nameOf(p), hint: p.code, icon: User, path: `/parties/view/${p.id}` }))
-      }
-      if (allowed(['products.view', 'stock.view'])) {
-        const products = await api.get('/products', { search: q, per_page: 6 }).catch(() => ({ data: [] }))
-        products.data.forEach((p: any) => out.push({ key: 'i' + p.id, label: nameOf(p), hint: p.code, icon: Package, path: `/inventory/products/${p.id}` }))
-      }
-      setRemote(out)
+      const requests: Promise<Entry[]>[] = []
+      if (allowed(['customers.view', 'suppliers.view'])) requests.push(api.get('/parties', { search: q, per_page: 6 }).then(result => result.data.map((party: any) => ({ key: 'p' + party.id, label: nameOf(party), hint: party.code, icon: User, path: `/parties/view/${party.id}${party.is_supplier && !party.is_customer ? '?role=supplier' : ''}` }))))
+      if (allowed(['products.manage', 'products.view', 'stock.view'])) requests.push(api.get('/products', { search: q, per_page: 6 }).then(result => result.data.map((product: any) => ({ key: 'i' + product.id, label: nameOf(product), hint: product.code, icon: Package, path: `/inventory/products/${product.id}` }))))
+      const results = await Promise.allSettled(requests)
+      if (cancelled) return
+      setRemote(results.flatMap(result => result.status === 'fulfilled' ? result.value : []))
+      if (results.some(result => result.status === 'rejected')) setSearchError(t('تعذر تحميل بعض النتائج. حاول مرة أخرى.', 'Some results could not load. Try again.'))
+      setSearching(false)
     }, 200)
-    return () => clearTimeout(timer)
-  }, [term])
+    return () => { cancelled = true; clearTimeout(timer) }
+  }, [term, retry])
 
   const q = term.trim().toLowerCase()
   const list = [...screens.filter((s) => !q || s.label.toLowerCase().includes(q)).slice(0, q ? 8 : 12), ...remote]
@@ -59,13 +61,12 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
 
   const go = (entry: Entry | undefined) => {
     if (!entry) return
-    open(entry.path)
+    open(entry.path, { origin: 'global' })
     onClose()
   }
 
   return (
-    <div className="overlay" style={{ placeItems: 'start center', paddingTop: '12vh' }} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" style={{ width: 'min(620px, 100%)' }} role="dialog" aria-modal="true" aria-label={t('البحث السريع', 'Command palette')}>
+    <Modal title={t('البحث السريع', 'Quick search')} onClose={onClose}>
         <div className="flex items-center gap-2 px-3" style={{ borderBottom: '1px solid var(--rule)' }}>
           <Search size={16} className="muted" />
           <input
@@ -103,9 +104,10 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
               {entry.hint && <small className="num">{entry.hint}</small>}
             </div>
           ))}
-          {list.length === 0 && <div className="p-4 muted" role="status">{t('لا توجد نتائج. جرّب اسمًا أو كودًا آخر.', 'No matches. Try another name or code.')}</div>}
+          {searching && <p className="muted p-3" role="status">{t('جارٍ البحث…', 'Searching…')}</p>}
+          {searchError && <div role="alert" className="p-3"><span>{searchError}</span><button className="btn ms-2" onClick={() => setRetry(value => value + 1)}>{t('إعادة المحاولة', 'Try again')}</button></div>}
+          {!searching && list.length === 0 && <div className="p-4 muted" role="status">{t('لا توجد نتائج. جرّب اسمًا أو كودًا آخر.', 'No matches. Try another name or code.')}</div>}
         </div>
-      </div>
-    </div>
+    </Modal>
   )
 }

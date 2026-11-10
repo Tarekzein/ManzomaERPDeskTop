@@ -62,3 +62,48 @@
   src: url(../fonts/cairo/cairo-latin-700-normal.woff2) format('woff2'), url(./files/cairo-latin-700-normal.woff) format('woff');
   unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
 }
+
+/* Control views use explicit styles because Filament's published utilities are prebuilt. */
+.control-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+.control-detail-card {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid rgb(229 231 235);
+  border-radius: .75rem;
+  background: rgb(249 250 251);
+}
+.control-detail-label {
+  font-size: .8125rem;
+  font-weight: 500;
+  color: rgb(107 114 128);
+}
+.control-detail-value {
+  margin-top: .375rem;
+  font-size: .875rem;
+  line-height: 1.65;
+  color: rgb(17 24 39);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.control-audit-summary {
+  min-width: 12rem;
+  max-width: 22rem;
+  padding-block: .75rem;
+  font-size: .875rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.control-audit-summary p + p { margin-top: .25rem; }
+html.dark .control-detail-card {
+  border-color: rgb(255 255 255 / .1);
+  background: rgb(255 255 255 / .04);
+}
+html.dark .control-detail-label { color: rgb(156 163 175); }
+html.dark .control-detail-value { color: rgb(243 244 246); }
+@media (min-width: 640px) {
+  .control-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

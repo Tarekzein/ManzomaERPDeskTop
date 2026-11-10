@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { TabContext } from '@/workspace/TabContext'
 import { QueryClient, useMutation, useQuery, useQueryClient, type UseQueryOptions } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { api, ApiError } from './api'
@@ -18,11 +20,12 @@ type Params = Record<string, string | number | boolean | null | undefined>
 
 /** GET with a cache key derived from the path and parameters. */
 export function useApi<T = any>(path: string | null, params?: Params, options?: Partial<UseQueryOptions<T>>) {
+  const tab = useContext(TabContext)
   return useQuery<T>({
     queryKey: [path, params ?? {}],
     queryFn: () => api.get<T>(path!, params),
-    enabled: Boolean(path) && (options?.enabled ?? true),
     ...options,
+    enabled: Boolean(path) && (options?.enabled ?? true) && tab?.visible !== false,
   } as UseQueryOptions<T>)
 }
 

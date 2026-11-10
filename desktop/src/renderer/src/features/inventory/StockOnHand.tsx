@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useViewState } from '@/workspace/useViewState'
 import { Download, Printer } from 'lucide-react'
 import { useApi } from '@/lib/query'
 import { date, money, qty } from '@/lib/format'
@@ -14,10 +14,10 @@ import { TablePrint } from '@/features/print/templates'
 
 export default function StockOnHand() {
   const t = useT()
-  const [warehouse, setWarehouse] = useState<number | null>(null)
-  const [category, setCategory] = useState<number | null>(null)
-  const [byBatch, setByBatch] = useState(false)
-  const [search, setSearch] = useState('')
+  const [warehouse, setWarehouse] = useViewState<number | null>('warehouse', null)
+  const [category, setCategory] = useViewState<number | null>('category', null)
+  const [byBatch, setByBatch] = useViewState('byBatch', false)
+  const [search, setSearch] = useViewState('search', '')
   const { data, isLoading, error } = useApi<any>('/stock/on-hand', { warehouse_id: warehouse, category_id: category, by_batch: byBatch ? 1 : undefined, search })
   const showValue = data?.totals?.value !== null && data?.totals?.value !== undefined
   const rows = data?.data ?? []

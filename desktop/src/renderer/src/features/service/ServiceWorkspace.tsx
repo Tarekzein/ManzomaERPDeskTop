@@ -1,3 +1,6 @@
+import { useContext } from 'react'
+import { ReportPeriodContext, useReportRange } from '@/workspace/useReportRange'
+import { useViewState } from '@/workspace/useViewState'
 import { AutomationStatus } from './AutomationStatus'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { VisitCorrections } from './VisitCorrections'
@@ -14,7 +17,7 @@ import { invalidate, useApi } from '@/lib/query'
 import { date, today } from '@/lib/format'
 import { useT, nameOf } from '@/store/prefs'
 import { can, useSession } from '@/store/session'
-import { navigate } from '@/store/workspace'
+import { navigate, useWorkspace } from '@/store/workspace'
 import { useTab } from '@/workspace/TabContext'
 import { Modal, confirmDialog } from '@/components/Dialogs'
 import { PartyPicker, ProductPicker } from '@/components/Pickers'
@@ -38,29 +41,31 @@ const STATUSES: Record<string, string[]> = { units: ['pending_installation', 'ac
 export default function ServiceWorkspace() {
   const t = useT()
   const { params, query, replace } = useTab()
+  const [reportRange, setReportRange] = useReportRange()
+  const sharedReportPeriod = useContext(ReportPeriodContext)
   const section = params.section || 'due'
   const coordinator = can('service.manage') && can('service.view_all')
-  const [when, setWhen] = useState(query.get('when') || (section === 'visits' ? 'all' : 'week'))
-  const [page, setPage] = useState(1)
-  const [search, setSearch] = useState('')
-  const [debounced, setDebounced] = useState('')
-  const [status, setStatus] = useState('')
-  const [owner, setOwner] = useState('')
+  const [when, setWhen] = useViewState('when', query.get('when') || (section === 'visits' ? 'all' : 'week'))
+  const [page, setPage] = useViewState('page', 1)
+  const [search, setSearch] = useViewState('search', '')
+  const [debounced, setDebounced] = useState(search)
+  const [status, setStatus] = useViewState('status', '')
+  const [owner, setOwner] = useViewState('owner', '')
   const download = useCsvExport()
-  const [customFilters, setCustomFilters] = useState<Record<string, string>>({})
+  const [customFilters, setCustomFilters] = useViewState<Record<string, string>>('customFilters', {})
   const schema = useApi<FormSchema>(section in FORM_KEYS ? `/forms/${FORM_KEYS[section as Kind]}` : null)
   const customColumns = (schema.data?.fields ?? []).filter(field => field.usage_flags_json?.list)
-  useEffect(() => { const timer = setTimeout(() => { setDebounced(search); setPage(1) }, 250); return () => clearTimeout(timer) }, [search])
+  useEffect(() => { const timer = setTimeout(() => { if (search !== debounced) { setDebounced(search); setPage(1) } }, 250); return () => clearTimeout(timer) }, [search, debounced])
   const [editing, setEditing] = useState<{ kind: Kind; record?: any } | null>(() => {
     if (!(section in PATHS)) return null
     if (query.get('new') === '1' && (section === 'profiles' ? can('service.settings') : coordinator)) return { kind: section as Kind }
     const id = Number(query.get('open'))
     return id > 0 && ['units', 'visits'].includes(section) ? { kind: section as Kind, record: { id } } : null
   })
-  const [reportFilters, setReportFilters] = useState<Record<string, string>>({})
+  const [reportFilters, setReportFilters] = useViewState<Record<string, string>>('reportFilters', {})
   const reportLookups = useSession(state => state.lookups)
   const path = section === 'due' ? '/maintenance/due' : section === 'followups' ? '/maintenance/followups' : section === 'reports' ? '/reports/maintenance' : PATHS[section as Kind]
-  const filters = { ...(section === 'reports' ? reportFilters : {}), ...Object.fromEntries(Object.entries(customFilters).filter(([, value]) => value !== '').map(([key, value]) => [`custom[${key}]`, value])), when, search: debounced, status: status || undefined, owner_id: section === 'followups' ? owner || undefined : undefined, party_id: query.get('party') || undefined }
+  const filters = { ...(section === 'reports' ? { ...reportFilters, ...reportRange } : {}), ...Object.fromEntries(Object.entries(customFilters).filter(([, value]) => value !== '').map(([key, value]) => [`custom[${key}]`, value])), when, search: debounced, status: status || undefined, owner_id: section === 'followups' ? owner || undefined : undefined, party_id: query.get('party') || undefined }
   const { data, isLoading, isFetching, error, refetch } = useApi<any>(path ?? null, { ...filters, page, per_page: 50 })
   const rows: any[] = data?.data ?? []
   const closeEditor = () => {
@@ -73,6 +78,10 @@ export default function ServiceWorkspace() {
     }
   }
   return <div className="grid gap-4 p-5">
+    <div className="flex flex-wrap gap-2 px-5 pt-3">
+      {section !== 'reports' && can('service.reports') && <Button size="sm" variant="ghost" onClick={() => navigate('/service/reports')}>{t('أداء الخدمة', 'Service performance')}</Button>}
+      {section !== 'profiles' && can('service.settings') && <Button size="sm" variant="ghost" onClick={() => navigate('/service/profiles')}>{t('إعداد برامج الصيانة', 'Configure maintenance programs')}</Button>}
+    </div>
     <PageHeader title={t(...(LABELS[section] ?? LABELS.due))} actions={<>
       {section !== 'reports' && path && <Button icon={Download} disabled={search !== debounced || (section in FORM_KEYS && !schema.data)} loading={Boolean(download.progress)} onClick={() => void download.start(path, filters, `service-${section}`, [...serviceCsv(section, t), ...customColumns.map(field => ({ header: t(field.label_ar, field.label_en), value: (row: any) => Array.isArray(row.custom_fields?.[field.key]) ? row.custom_fields[field.key].join(', ') : row.custom_fields?.[field.key] }))])}>{t('تصدير النتائج', 'Export results')}</Button>}
       <Button variant="ghost" icon={RefreshCw} loading={isFetching} onClick={() => void refetch()} aria-label={t('تحديث القائمة', 'Refresh list')} />
@@ -94,7 +103,7 @@ export default function ServiceWorkspace() {
     {section === 'due' && <Select aria-label={t('موعد الصيانة', 'Maintenance period')} value={when} onChange={(event) => { setWhen(event.target.value); setPage(1) }} options={[{ value: 'week', label: t('خلال ٧ أيام', 'Next 7 days') }, { value: 'overdue', label: t('متأخر', 'Overdue') }, { value: 'review', label: t('بانتظار التركيب / مراجعة التاريخ', 'Awaiting installation / date review') }]} />}
     {section === 'visits' && <Select aria-label={t('موعد الزيارة', 'Visit period')} value={when} onChange={(event) => { setWhen(event.target.value); setPage(1) }} options={[{ value: 'all', label: t('كل الزيارات', 'All visits') }, { value: 'today', label: t('اليوم', 'Today') }, { value: 'late', label: t('زيارات سابقة لم تكتمل', 'Earlier unfinished visits') }]} />}
     {section === 'reports' && <Sheet title={t('فترة التقرير', 'Report period')} bodyClassName="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
-      {(['from', 'to'] as const).map(key => <Field key={key} label={key === 'from' ? t('من تاريخ', 'From date') : t('إلى تاريخ', 'To date')}><Input type="date" value={reportFilters[key] ?? ''} onChange={event => setReportFilters(old => ({ ...old, [key]: event.target.value }))} /></Field>)}
+      {!sharedReportPeriod && (['from', 'to'] as const).map(key => <Field key={key} label={key === 'from' ? t('من تاريخ', 'From date') : t('إلى تاريخ', 'To date')}><Input type="date" value={reportRange[key]} onChange={event => setReportRange({ ...reportRange, [key]: event.target.value })} /></Field>)}
       <Field label={t('الفني', 'Technician')}><Select value={reportFilters.technician_id ?? ''} placeholder={t('الكل', 'All')} options={(reportLookups?.technicians ?? []).map(user => ({ value: user.id, label: user.name }))} onChange={event => setReportFilters(old => ({ ...old, technician_id: event.target.value }))} /></Field>
       <Field label={t('المخزن / السيارة', 'Warehouse / van')}><Select value={reportFilters.warehouse_id ?? ''} placeholder={t('الكل', 'All')} options={(reportLookups?.warehouses ?? []).map(warehouse => ({ value: warehouse.id, label: nameOf(warehouse) }))} onChange={event => setReportFilters(old => ({ ...old, warehouse_id: event.target.value }))} /></Field>
     </Sheet>}
@@ -171,7 +180,7 @@ function LoadedServiceEditor({ kind, record, onClose }: { kind: Kind; record?: a
   const custom = useDynamicFields(FORM_KEYS[kind], record)
   const recovery = useRecoverableDraft(`service:${kind}:${record?.id ?? `new:${tabId}`}`, { values, stages, parts, actions, custom: custom.values }, (draft) => { setValues(draft.values); setStages(draft.stages); setParts(draft.parts); setActions(draft.actions); custom.setValues(draft.custom) }, !['completed', 'cancelled', 'reversed'].includes(record?.status))
   const final = (kind === 'visits' && ['completed', 'cancelled', 'reversed'].includes(record?.status)) || !can(kind === 'profiles' ? 'service.settings' : 'service.manage')
-  const set = (patch: FormValues) => setValues((old) => ({ ...old, ...patch }))
+  const set = (patch: FormValues) => { setValues(old => ({ ...old, ...patch })); useWorkspace.getState().setDirty(tabId, true) }
   const run = async (operation: () => Promise<void>) => { setBusy(true); setError(null); try { await operation(); invalidate('/operations', '/parties', '/service', '/customer-units', '/maintenance', '/reports', '/stock', '/products', '/crm', '/documents') } catch (failure) { custom.capture(failure); setError(failure) } finally { setBusy(false) } }
   const visitPayload = () => ({ ...values, ...custom.payload(), parts, stage_actions: actions.map((action) => ({ ...action, replaced_on: completedOn })), scheduled_start: values.scheduled_start ? new Date(String(values.scheduled_start)).toISOString() : null, scheduled_end: values.scheduled_end ? new Date(String(values.scheduled_end)).toISOString() : null })
   const save = async () => {
@@ -181,12 +190,12 @@ function LoadedServiceEditor({ kind, record, onClose }: { kind: Kind; record?: a
     if (record?.id && kind === 'units') { await api.put(`${PATHS[kind]}/${record.id}`, { notes: values.notes, status: values.status === 'pending_installation' ? undefined : values.status, ...custom.payload() }); await recovery.clear(); onClose(); return }
     if (record?.id && kind === 'profiles') return
     const result = await (record?.id && kind === 'visits' ? api.put(`${PATHS[kind]}/${record.id}`, payload) : api.post(PATHS[kind], payload))
-    await recovery.clear(); toast.success(t('تم الحفظ', 'Saved')); onClose()
+    await recovery.clear(); useWorkspace.getState().setDirty(tabId, false); toast.success(t('تم الحفظ', 'Saved')); onClose()
     if (kind === 'requests') navigate(requestVisitPath(result.data))
     if (kind === 'visits' && !record?.id) navigate(`/service/visits?open=${result.data.id}`)
   }
-  return <Modal size="xl" title={`${t(...LABELS[kind])}${record?.id ? ` #${record.id}` : ''}`} onClose={onClose} footer={<><Button onClick={onClose}>{t('إغلاق', 'Close')}</Button>{!final && !(record?.id && ['profiles', 'requests'].includes(kind)) && <Button variant="primary" loading={busy} onClick={() => void run(save)}>{kind === 'requests' || (kind === 'visits' && !record?.id && values.scheduled_start && values.scheduled_end) ? t('حفظ وتحديد زيارة', 'Save and schedule visit') : t('حفظ', 'Save')}</Button>}</>}>
-    <div className="grid gap-4">
+  return <Modal busy={busy} size="xl" title={`${t(...LABELS[kind])}${record?.id ? ` #${record.id}` : ''}`} onClose={onClose} footer={<><Button onClick={onClose}>{t('إغلاق', 'Close')}</Button>{!final && !(record?.id && ['profiles', 'requests'].includes(kind)) && <Button variant="primary" loading={busy} onClick={() => void run(save)}>{kind === 'requests' || (kind === 'visits' && !record?.id && values.scheduled_start && values.scheduled_end) ? t('حفظ وتحديد زيارة', 'Save and schedule visit') : t('حفظ', 'Save')}</Button>}</>}>
+    <div className="grid gap-4" onChangeCapture={() => { if (!final) useWorkspace.getState().setDirty(tabId, true) }}>
       {error ? <ErrorBox error={error} /> : null}
       {recovery.banner}
       {kind === 'units' && record && <div className="flex flex-wrap items-center gap-3"><strong>{record.unit_code} · {t(...serviceLabel(record.status))}</strong>{can('customers.view') && <Button onClick={() => navigate(`/parties/view/${record.party_id}`)}>{t('ملف العميل', 'Customer profile')}</Button>}{can('service.manage') && can('service.view_all') && <Button onClick={() => { onClose(); navigate(newRequestPath(record.party_id, record)) }}>{t('طلب خدمة لهذا الفلتر', 'Service this filter')}</Button>}<Button icon={Printer} onClick={() => void run(async () => { const qr = await QRCode.toDataURL(`manzoma:unit:${record.unit_code}`, { width: 240, margin: 2 }); await printElement(<UnitLabelPrint unit={record} qr={qr} />, { paper: 'A5', title: record.unit_code }) })}>{t('طباعة بطاقة الجهاز', 'Print unit label')}</Button>

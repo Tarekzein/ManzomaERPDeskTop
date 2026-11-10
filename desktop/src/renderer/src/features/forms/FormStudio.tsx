@@ -1,6 +1,9 @@
 import { localizeMessage } from '@shared/localizeMessage'
 import { DOMAIN_FORM_WIDGETS } from './DomainFormWidgets'
 import { useState } from 'react'
+import { useRecoverableDraft } from './useRecoverableDraft'
+import { useTab } from '@/workspace/TabContext'
+import { useWorkspace } from '@/store/workspace'
 import { toast } from 'sonner'
 import { ArrowDown, ArrowUp, Plus, Save } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -15,23 +18,26 @@ const TYPES = ['text', 'long_text', 'number', 'decimal', 'date', 'dropdown', 'mu
 
 export default function FormStudio() {
   const t = useT()
+  const tab = useTab()
   const { data, error } = useApi<{ data: FormEntry[] }>('/admin/forms')
   const [selected, setSelected] = useState('customers')
   const entry = data?.data.find((form) => form.form_key === selected)
   return <div className="grid gap-4 p-5">
     <PageHeader title={t('مصمم النماذج', 'Form Studio')} subtitle={t('حقول إضافية وتخطيطات لكل شركة. قواعد الترحيل والأمان محمية.', 'Company-specific fields and layouts. Posting and security rules remain protected.')} />
     {error && <ErrorBox error={error} />}
-    <Field label={t('النموذج', 'Form')}><Select value={selected} onChange={(event) => setSelected(event.target.value)} options={(data?.data ?? []).map((form) => ({ value: form.form_key, label: `${t(form.label_ar ?? form.form_key, form.label_en ?? form.form_key)} · v${form.version}` }))} /></Field>
+    <Field label={t('النموذج', 'Form')}><Select value={selected} onChange={event => { const value = event.target.value; useWorkspace.getState().requestReplace(tab.tabId, () => setSelected(value)) }} options={(data?.data ?? []).map((form) => ({ value: form.form_key, label: `${t(form.label_ar ?? form.form_key, form.label_en ?? form.form_key)} · v${form.version}` }))} /></Field>
     {entry && <StudioEditor key={entry.form_key} entry={entry} />}
   </div>
 }
 
 function StudioEditor({ entry }: { entry: FormEntry }) {
   const t = useT()
+  const tab = useTab()
   const { data, refetch } = useApi<{ data: DynamicField[] }>(`/admin/custom-fields/${entry.entity_type}`)
   const { data: roles } = useApi<{ data: { name: string; label?: string; label_en?: string }[] }>('/roles')
   const [draft, setDraft] = useState<Draft | null>(null)
-  const [layout, setLayout] = useState<FormLayout>({ sections: [] })
+  const [layout, setLayoutState] = useState<FormLayout>({ sections: [] })
+  const setLayout: typeof setLayoutState = value => { setLayoutState(value); tab.setDirty(true) }
   const [preview, setPreview] = useState<Record<string, unknown>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -39,7 +45,8 @@ function StudioEditor({ entry }: { entry: FormEntry }) {
   const blank = { key: '', type: 'text', label_ar: '', label_en: '', required: false, active: true, allForms: false, maxLength: '', options: '', defaultText: '', min: '', max: '', read: [] as string[], write: [] as string[], conditionField: '', conditionOperator: 'equals', conditionValue: '', flags: { list: false, filter: false, search: false, report: false, print: false } }
   const [field, setField] = useState(blank)
   const [editingId, setEditingId] = useState<number | null>(null)
-  const set = (patch: Partial<typeof blank>) => setField((old) => ({ ...old, ...patch }))
+  const set = (patch: Partial<typeof blank>) => { setField(old => ({ ...old, ...patch })); tab.setDirty(true) }
+  const recovery = useRecoverableDraft(`form-studio:${entry.form_key}`, { draft, layout, field, editingId }, value => { setDraft(value.draft); setLayoutState(value.layout); setField(value.field); setEditingId(value.editingId); tab.setDirty(true) })
   const fields = (data?.data ?? []).filter((f) => { const item = f as DynamicField & { active?: boolean; applicable_forms_json?: string[] }; return item.active !== false && (!item.applicable_forms_json?.length || item.applicable_forms_json.includes(entry.form_key)) })
   const layoutFields = [...(entry.core_fields ?? []), ...fields]
   const conditionFields = layoutFields.filter((f) => f.conditionable !== false)
@@ -59,6 +66,7 @@ function StudioEditor({ entry }: { entry: FormEntry }) {
     return { ...s, fields: next }
   }) }))
   return <div className="grid gap-4">
+    {recovery.banner}
     {error ? <ErrorBox error={error} /> : null}
     <p className="muted text-[13px]">{entry.core_fields?.length ? t('يمكن ترتيب الحقول الأساسية والحقول الإضافية معاً. تبقى جداول البنود وقواعد الحساب والأمان محمية.', 'Arrange primary and custom fields together. Line grids, calculations and security rules remain protected.') : t('الحقول الإضافية قابلة للتخصيص هنا؛ المدخلات الأساسية لهذا النموذج ما زالت ضمن المحرر المتخصص.', 'Customize additional fields here; this form keeps its primary controls in the specialized editor.')}</p>
     <Sheet title={t('إضافة حقل', 'Add field')} bodyClassName="grid gap-3 p-4">
@@ -137,7 +145,7 @@ function StudioEditor({ entry }: { entry: FormEntry }) {
         <div className="flex gap-2"><Button icon={Plus} onClick={() => setLayout({ ...layout, sections: [...layout.sections, { key: crypto.randomUUID(), label_ar: 'قسم جديد', label_en: 'New section', columns: 2, fields: [] }] })}>{t('قسم', 'Section')}</Button>
           <Button icon={Save} variant="primary" loading={busy} onClick={() => void run(async () => {
             await api.put(`/admin/forms/${entry.form_key}/draft`, { layout: { ...layout, engine_version: 2 } }); await api.post(`/admin/forms/${entry.form_key}/publish`)
-            invalidate('/forms', '/admin/forms'); setDraft(null); toast.success(t('تم نشر النموذج', 'Form published'))
+            invalidate('/forms', '/admin/forms'); setDraft(null); await recovery.clear(); tab.setDirty(Boolean(field.key)); toast.success(t('تم نشر النموذج', 'Form published'))
           })}>{t('حفظ ونشر', 'Save and publish')}</Button></div>
         <DynamicForm formKey={entry.form_key} value={preview} onChange={setPreview} schema={{ form_key: entry.form_key, entity_type: entry.entity_type, version: draft.version, fields: layoutFields, layout }} widgets={DOMAIN_FORM_WIDGETS} />
       </>}

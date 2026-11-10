@@ -3,6 +3,8 @@ import { Lock } from 'lucide-react'
 import { useSession } from '@/store/session'
 import { useT } from '@/store/prefs'
 import { Button, Field, Input } from '@/components/ui'
+import { Modal } from '@/components/Dialogs'
+import { useWorkspace } from '@/store/workspace'
 
 export function LockScreen() {
   const t = useT()
@@ -23,8 +25,8 @@ export function LockScreen() {
     }
   }
   return (
-    <div className="overlay" style={{ background: 'color-mix(in srgb, var(--paper) 92%, transparent)', backdropFilter: 'blur(6px)' }}>
-      <form className="sheet w-[360px] p-6" onSubmit={submit}>
+    <Modal title={t('الشاشة مقفلة', 'Screen locked')} onClose={() => {}} dismissible={false}>
+      <form className="p-2" onSubmit={submit}>
         <div className="mb-4 flex items-center gap-3">
           <div className="grid h-10 w-10 place-items-center rounded-full" style={{ background: 'var(--ledger-soft)', color: 'var(--ledger)' }}>
             <Lock size={18} />
@@ -38,10 +40,10 @@ export function LockScreen() {
           <Input type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         <div className="mt-4 flex justify-between gap-2">
-          <Button variant="ghost" onClick={() => void logout()}>{t('تسجيل الخروج', 'Sign out')}</Button>
+          <Button variant="ghost" onClick={() => useWorkspace.getState().requestLeave(() => { void logout() })}>{t('تسجيل الخروج', 'Sign out')}</Button>
           <Button type="submit" variant="primary" loading={busy}>{t('فتح', 'Unlock')}</Button>
         </div>
       </form>
-    </div>
+    </Modal>
   )
 }

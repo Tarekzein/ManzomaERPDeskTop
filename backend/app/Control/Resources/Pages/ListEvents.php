@@ -7,5 +7,7 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListEvents extends ListRecords
 {
+    use Concerns\HandlesControlErrors;
+
     protected static string $resource = EventResource::class;
 }

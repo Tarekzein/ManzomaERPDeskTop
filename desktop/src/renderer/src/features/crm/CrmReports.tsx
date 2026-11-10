@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useReportRange } from '@/workspace/useReportRange'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, Cell } from 'recharts'
 import { useApi } from '@/lib/query'
-import { int, money, percent, startOfYear, today, toNumber } from '@/lib/format'
+import { int, money, percent, toNumber } from '@/lib/format'
 import { nameOf, useT } from '@/store/prefs'
 import { DataTable } from '@/components/DataTable'
 import { DateRange } from '@/components/DateRange'
@@ -9,7 +9,7 @@ import { ErrorBox, Money, PageHeader, Sheet, Spinner } from '@/components/ui'
 
 export default function CrmReports() {
   const t = useT()
-  const [range, setRange] = useState({ from: startOfYear(), to: today() })
+  const [range, setRange] = useReportRange()
   const { data, isLoading, error } = useApi<any>('/reports/crm', range)
   if (isLoading) return <Spinner />
   if (error) return <ErrorBox error={error} />

@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useReportRange } from '@/workspace/useReportRange'
 import { Download, Printer } from 'lucide-react'
 import { useApi } from '@/lib/query'
-import { date, int, money, percent, startOfMonth, today, toNumber } from '@/lib/format'
+import { date, int, money, percent, toNumber } from '@/lib/format'
 import { exportCsv } from '@/lib/csv'
 import { useT } from '@/store/prefs'
 import { navigate } from '@/store/workspace'
@@ -14,7 +14,7 @@ import { TablePrint } from '@/features/print/templates'
 /** Net sales, profit and commission per salesperson. */
 export default function Salespeople() {
   const t = useT()
-  const [range, setRange] = useState({ from: startOfMonth(), to: today() })
+  const [range, setRange] = useReportRange()
   const { data, isLoading, error } = useApi<any>('/reports/salespeople', range)
   const rows: any[] = data?.rows ?? []
   const totals = data?.totals ?? {}

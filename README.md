@@ -1,12 +1,16 @@
 # ManzomaERP Desktop
 
+## Connected workspaces — 8 November 2026
+
+The application now uses nine connected, permission-filtered business workspaces. See the bilingual [workspace operating guide and route/workflow checklist](docs/workspaces.md) for navigation, drafts, daily sales/purchasing/service flows and verification details. The [spare-parts guide](docs/spare-parts.md) documents automatic component stock deductions and returns.
+
 Arabic/English ERP focused on household water-filter sales, installation and maintenance in Egypt.
 It uses Laravel 13, React 19, Vite 8 and Electron 45, with a separate Filament license-control panel.
 
 The daily workflow connects customers and service locations, filter units/stage schedules, staff
 follow-ups, technician/van visits, actual stock consumption, invoices and customer collections.
 Existing inventory, purchasing, accounting, treasury, CRM and reporting remain in their normal
-permission-controlled menus. The interface uses ink navy, muted sapphire and warm pearl, with coordinated dark mode.
+permission-controlled workspaces. The interface uses ink navy, muted sapphire and warm pearl, with coordinated dark mode.
 Arabic uses bundled Cairo and RTL; invoices, thermal receipts,
 service reports and unit QR labels print without online font dependencies.
 

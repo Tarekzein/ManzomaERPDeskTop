@@ -1,3 +1,4 @@
+import { useViewState } from '@/workspace/useViewState'
 import { useState } from 'react'
 import { Plus, Upload } from 'lucide-react'
 import { ListPage } from '@/components/ListPage'
@@ -12,10 +13,10 @@ import { ImportDialog } from '@/features/settings/ImportDialog'
 export default function Products() {
   const t = useT()
   const allowed = useCan()
-  const [category, setCategory] = useState<number | null>(null)
-  const [warehouse, setWarehouse] = useState<number | null>(null)
-  const [type, setType] = useState('')
-  const [low, setLow] = useState(false)
+  const [category, setCategory] = useViewState<number | null>('category', null)
+  const [warehouse, setWarehouse] = useViewState<number | null>('warehouse', null)
+  const [type, setType] = useViewState('type', '')
+  const [low, setLow] = useViewState('low', false)
   const [importing, setImporting] = useState(false)
   const showCost = can('inventory.view_cost')
   return (

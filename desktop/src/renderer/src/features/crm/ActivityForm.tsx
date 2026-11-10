@@ -1,3 +1,4 @@
+import { useModalDraft } from '@/features/forms/useModalDraft'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { dateTimeInput, utcDateTime } from '@/features/forms/dateTime'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
@@ -26,6 +27,7 @@ export function ActivityForm({ leadId, partyId, opportunityId, onClose, onSaved 
   const custom = useDynamicFields('activities')
   const [form, setForm] = useState({ type: 'call', subject: '', body: '', outcome: '', duration_minutes: 0, occurred_at: dateTimeInput(new Date().toISOString()), follow_up: { title: '', due_at: addDays(today(), 2) + 'T11:00' } as { title: string; due_at: string } | null })
   const [busy, setBusy] = useState(false)
+  const draft = useModalDraft(`activity:${leadId ?? partyId ?? opportunityId ?? 'new'}`, { form, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   const save = async () => {
     setBusy(true)
     try {
@@ -37,6 +39,7 @@ export function ActivityForm({ leadId, partyId, opportunityId, onClose, onSaved 
         follow_up: form.follow_up?.title ? { title: form.follow_up.title, due_at: utcDateTime(form.follow_up.due_at) } : undefined,
       })
       invalidate('/crm', '/parties')
+      await draft.complete()
       toast.success(t('تم تسجيل النشاط', 'Activity logged'))
       onSaved?.()
       onClose()
@@ -48,8 +51,8 @@ export function ActivityForm({ leadId, partyId, opportunityId, onClose, onSaved 
     }
   }
   return (
-    <Modal title={t('تسجيل نشاط', 'Log activity')} onClose={onClose} footer={<><Button onClick={onClose}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
-      {custom.renderRecord(form, (next) => setForm(next as typeof form), DOMAIN_FORM_WIDGETS)}
-    </Modal>
+    <><Modal busy={busy} title={t('تسجيل نشاط', 'Log activity')} onClose={draft.close} footer={<><Button onClick={draft.close}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
+      <div onChangeCapture={draft.mark}>{draft.banner}{custom.renderRecord(form, next => { setForm(next as typeof form); draft.mark() }, DOMAIN_FORM_WIDGETS)}</div>
+    </Modal>{draft.guard}</>
   )
 }

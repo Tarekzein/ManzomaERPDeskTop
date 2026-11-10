@@ -1,0 +1,20 @@
+{
+  "result": "passed",
+  "target": "/var/folders/d5/w7wgcydd35q463t685043hh80000gn/T/manzoma-macos-build-4VDAg8/mac/ManzomaERP Desktop.app",
+  "results": [
+    "Packaged license gate and copy/paste activation",
+    "Online company registration, login and setup guide",
+    "Connection failure remains readable and switches between Arabic and English",
+    "Offline company creation, product save, setup guide and local automation",
+    "Offline license and saved product survive process restart",
+    "Stale development provider caches rebuilt without losing saved company data",
+    "Workspace navigation and encrypted form draft survive a full offline process restart",
+    "Lock and unlock retain the unfinished editor and its navigation guard",
+    "Encrypted LAN pairing and shared database read/write work with the issuer disconnected",
+    "Two companies across three isolated device profiles; the LAN client uses no extra company allocation"
+  ],
+  "counts": {
+    "companies": 2,
+    "devices": 3
+  }
+}

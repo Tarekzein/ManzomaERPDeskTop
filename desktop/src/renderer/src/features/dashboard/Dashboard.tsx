@@ -4,9 +4,10 @@ import { useApi } from '@/lib/query'
 import { today } from '@/lib/format'
 import { nameOf, usePrefs, useT } from '@/store/prefs'
 import { useCan } from '@/store/session'
-import { navigate } from '@/store/workspace'
+import { navigate, useWorkspace } from '@/store/workspace'
 import { Button, ErrorBox, Pill, Sheet, Spinner } from '@/components/ui'
 import { serviceLabel, visitPath, requestVisitPath } from '@/features/service/workflow'
+import { matchRoute } from '@/workspace/routes'
 import { SetupGuideCard } from '@/features/onboarding/SetupGuideCard'
 
 export default function Dashboard() {
@@ -34,6 +35,8 @@ export default function Dashboard() {
       </div>
     </section>
     <SetupGuideCard />
+    <UnfinishedWork />
+    <BusinessTasks />
     {error ? <ErrorBox error={error} onRetry={() => void refetch()} /> : isLoading ? <Spinner /> : <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {data?.service && <>
@@ -70,4 +73,34 @@ export default function Dashboard() {
 
 function WorkCount({ label, count, path, hint, icon: Icon, tone }: { label: string; count: number; path: string; hint: string; icon: LucideIcon; tone?: 'danger' | 'warning' }) {
   return <button className="work-count" data-tone={count > 0 ? tone : undefined} onClick={() => navigate(path)}><span className="work-count-heading"><span>{label}</span><span className="work-count-icon"><Icon size={18} /></span></span><span className="work-count-total"><strong className="num">{count}</strong><ArrowUpRight size={16} className="flow-arrow" /></span><small>{hint}</small></button>
+}
+
+function UnfinishedWork() {
+  const t = useT()
+  const frames = useWorkspace(s => s.tabs)
+  const drafts = frames.filter(frame => frame.dirty || frame.savedDraft)
+  if (!drafts.length) return null
+  return <Sheet className="unfinished-work" title={t('متابعة العمل غير المكتمل', 'Continue unfinished work')} bodyClassName="grid gap-2 p-4 sm:grid-cols-2">
+    {drafts.map(frame => <Button key={frame.id} onClick={() => useWorkspace.getState().activate(frame.id)}>{frame.title || matchRoute(frame.path)?.route.title(matchRoute(frame.path)!.params) || t('مسودة', 'Draft')} · {t('متابعة', 'Continue')}</Button>)}
+  </Sheet>
+}
+
+function BusinessTasks() {
+  const t = useT()
+  const allowed = useCan()
+  return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    {allowed(['sales.invoices', 'sales.reports']) && <BusinessTask path="/documents/sales_invoice" filter="draft" target="/docs/sales_invoice" label={t('فواتير بيع تحتاج إكمال', 'Sales drafts to finish')} />}
+    {allowed(['sales.invoices', 'sales.reports']) && <BusinessTask path="/documents/sales_invoice" filter="overdue" target="/docs/sales_invoice" label={t('فواتير تحتاج تحصيل', 'Overdue customer invoices')} />}
+    {allowed(['purchases.invoices', 'purchases.reports']) && <BusinessTask path="/documents/purchase_invoice" filter="draft" target="/docs/purchase_invoice" label={t('فواتير شراء تحتاج إكمال', 'Purchase drafts to finish')} />}
+    {allowed(['vouchers.manage', 'treasury.view']) && <BusinessTask path="/vouchers" filter="draft" target="/finance/vouchers/receipt" label={t('تحصيلات تحتاج تأكيد', 'Collection drafts to confirm')} />}
+  </div>
+}
+function BusinessTask({ path, filter, target, label }: { path: string; filter: string; target: string; label: string }) {
+  const t = useT()
+  const params = { ...(path === '/vouchers' ? { type: 'receipt' } : {}), ...(filter === 'overdue' ? { payment_status: filter } : { status: filter }), per_page: 1 }
+  const query = useApi<any>(path, params)
+  if (query.error) return <ErrorBox error={query.error} onRetry={() => { void query.refetch() }} />
+  return <button className="work-count" onClick={() => navigate(`${target}?${filter === 'overdue' ? 'payment_status=overdue' : `status=draft&from=1900-01-01&to=${today()}`}`)}>
+    <span className="text-[13px] font-semibold">{label}</span><strong className="num text-[24px]">{query.isLoading ? '…' : query.data?.total ?? 0}</strong><small className="muted">{t('فتح القائمة', 'Open list')}</small>
+  </button>
 }

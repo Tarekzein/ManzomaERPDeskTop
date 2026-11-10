@@ -51,9 +51,16 @@ export function DataTable<T extends Record<string, any>>({
 }) {
   const t = useT()
   const [active, setActive] = useState(0)
+  const selectedKey = useRef<string | number | undefined>(undefined)
   const wrapper = useRef<HTMLDivElement>(null)
   const keyed = useRef(false)
-  useEffect(() => setActive(0), [rows])
+  useEffect(() => {
+    const index = rows?.findIndex(row => rowKey(row) === selectedKey.current) ?? -1
+    const next = index >= 0 ? index : 0
+    setActive(next)
+    selectedKey.current = rows?.[next] ? rowKey(rows[next]) : undefined
+  }, [rows])
+  const select = (index: number) => { setActive(index); if (rows?.[index]) selectedKey.current = rowKey(rows[index]) }
 
   const onKey = (e: React.KeyboardEvent) => {
     // Keys pressed on a header or cell button belong to that button.
@@ -61,10 +68,10 @@ export function DataTable<T extends Record<string, any>>({
     keyed.current = true
     if (e.key === 'ArrowDown') {
       e.preventDefault()
-      setActive((i) => Math.min(rows.length - 1, i + 1))
+      select(Math.min(rows.length - 1, active + 1))
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      setActive((i) => Math.max(0, i - 1))
+      select(Math.max(0, active - 1))
     } else if (e.key === 'Enter' && onOpen) {
       e.preventDefault()
       onOpen(rows[active])
@@ -129,8 +136,10 @@ export function DataTable<T extends Record<string, any>>({
                 key={rowKey(row)}
                 data-index={i}
                 className={clsx(i === active && 'active', rowClassName?.(row))}
-                onClick={() => setActive(i)}
-                onDoubleClick={() => onOpen?.(row)}
+                onClick={event => {
+                  select(i)
+                  if (!(event.target as Element).closest('button, a, input, select, textarea, [role=button]')) onOpen?.(row)
+                }}
               >
                 {columns.map((c) => (
                   <td key={c.key} className={clsx(c.align === 'end' && 'amount', c.className)} style={{ textAlign: c.align === 'center' ? 'center' : undefined }}>

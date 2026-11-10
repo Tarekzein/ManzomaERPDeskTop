@@ -1,3 +1,5 @@
+import { useModalDraft } from '@/features/forms/useModalDraft'
+import { rowAction } from '@/components/rowAction'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
 import { useState } from 'react'
@@ -83,7 +85,7 @@ export default function Pipeline() {
             </div>
             <div className="grid min-h-0 flex-1 content-start gap-2 overflow-y-auto px-2 pb-2">
               {stage.deals.map((deal: any) => (
-                <div key={deal.id} draggable={allowed('crm.manage')} className={`deal ${dragging === deal.id ? 'dragging' : ''}`} onDragStart={() => setDragging(deal.id)} onDragEnd={() => setDragging(null)} onDoubleClick={() => setForm(deal)}>
+                <div key={deal.id} draggable={allowed('crm.manage')} className={`deal ${dragging === deal.id ? 'dragging' : ''}`} onDragStart={() => setDragging(deal.id)} onDragEnd={() => setDragging(null)} {...rowAction(() => setForm(deal))}>
                   <div className="font-medium leading-snug">{deal.title}</div>
                   <div className="muted mt-0.5 flex items-center gap-1 text-[12px]"><User size={11} />{deal.party ? nameOf(deal.party) : deal.lead?.company_name || deal.lead?.name}</div>
                   <div className="mt-1.5 flex items-center justify-between text-[12px]">
@@ -138,12 +140,14 @@ export function DealForm({ deal, leadId, partyId, defaultTitle, defaultValue, on
     expected_close_date: deal?.expected_close_date ?? '', notes: deal?.notes ?? '',
   })
   const [busy, setBusy] = useState(false)
+  const draft = useModalDraft(`deal:${deal?.id ?? 'new'}:${leadId ?? partyId ?? ''}`, { form, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   const save = async () => {
     setBusy(true)
     try {
       const body = { ...form, ...custom.payload(), expected_close_date: form.expected_close_date || null }
       deal ? await api.put(`/crm/opportunities/${deal.id}`, body) : await api.post('/crm/opportunities', body)
       invalidate('/crm')
+      await draft.complete()
       toast.success(t('تم حفظ الصفقة', 'Deal saved'))
       onSaved?.()
       onClose()
@@ -155,8 +159,8 @@ export function DealForm({ deal, leadId, partyId, defaultTitle, defaultValue, on
     }
   }
   return (
-    <Modal title={deal ? t('تعديل صفقة', 'Edit deal') : t('صفقة جديدة', 'New deal')} onClose={onClose} footer={<><Button onClick={onClose}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
-      {custom.renderRecord(form, setForm, DOMAIN_FORM_WIDGETS)}
-    </Modal>
+    <><Modal busy={busy} title={deal ? t('تعديل صفقة', 'Edit deal') : t('صفقة جديدة', 'New deal')} onClose={draft.close} footer={<><Button onClick={draft.close}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
+      <div onChangeCapture={draft.mark}>{draft.banner}{custom.renderRecord(form, value => { setForm(value); draft.mark() }, DOMAIN_FORM_WIDGETS)}</div>
+    </Modal>{draft.guard}</>
   )
 }

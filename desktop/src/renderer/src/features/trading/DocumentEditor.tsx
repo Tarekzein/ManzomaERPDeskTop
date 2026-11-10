@@ -15,9 +15,9 @@ import { invalidate, useApi } from '@/lib/query'
 import { commands } from '@/lib/platform'
 import { nameOf, useT } from '@/store/prefs'
 import { can, currency, setting, useCan, useSession } from '@/store/session'
-import { navigate } from '@/store/workspace'
+import { navigate, useWorkspace } from '@/store/workspace'
 import { useActiveTab, useTab, useTabTitle } from '@/workspace/TabContext'
-import { Button, Check as Checkbox, ErrorBox, Field, Kv, Money, NumberInput, Pill, Spinner, Textarea } from '@/components/ui'
+import { Button, Check as Checkbox, ErrorBox, Field, Kv, MenuButton, Money, NumberInput, Pill, Spinner, Textarea, type MenuEntry } from '@/components/ui'
 import { confirmDialog, reasonDialog } from '@/components/Dialogs'
 import { StatusPill, Stamp } from '@/components/Status'
 import { printElement } from '@/features/print/printService'
@@ -86,7 +86,7 @@ export default function DocumentEditor() {
 
   // Load an existing document into the form.
   useEffect(() => {
-    if (!doc) return
+    if (!doc || useWorkspace.getState().tabs.find(frame => frame.id === tab.tabId)?.dirty) return
     setHeader({
       party_id: doc.party_id, party: doc.party, date: doc.date, due_date: doc.due_date, valid_until: doc.valid_until, warehouse_id: doc.warehouse_id,
       salesperson_id: doc.salesperson_id, price_list_id: doc.price_list_id, reference: doc.reference ?? '', price_includes_tax: doc.price_includes_tax,
@@ -312,6 +312,18 @@ export default function DocumentEditor() {
   const isInvoice = type === 'sales_invoice' || type === 'purchase_invoice'
   const party = partyInfo?.data
   const summary = partyInfo?.summary
+  const moreActions: MenuEntry[] = [
+    { label: t('طباعة', 'Print'), icon: Printer, hint: 'Ctrl P', onSelect: () => { void print('A4') } },
+  ]
+  if (type === 'sales_invoice') moreActions.push({ label: t('إيصال حراري', 'Thermal receipt'), icon: ReceiptText, onSelect: () => { void print('receipt80') } })
+  if (doc?.service_visit_id && can('service.view')) moreActions.push({ label: t('زيارة الخدمة', 'Service visit'), onSelect: () => navigate(`/service/visits?open=${doc.service_visit_id}`) })
+  if (doc?.party_id && allowed(isSales ? 'customers.view' : 'suppliers.view')) moreActions.push({ label: isSales ? t('ملف العميل', 'Customer profile') : t('ملف المورد', 'Supplier profile'), onSelect: () => navigate(`/parties/view/${doc.party_id}${isSales ? '' : '?role=supplier'}`) })
+  if (doc && status === 'draft' && allowed(meta.permission)) moreActions.push({ label: t('حذف المسودة', 'Delete draft'), icon: Trash2, danger: true, onSelect: async () => {
+    if (await confirmDialog({ title: t('حذف المسودة؟', 'Delete this draft?'), danger: true, confirmLabel: t('حذف', 'Delete') })) {
+      await action(() => api.del(`/documents/${type}/${id}`), t('تم الحذف', 'Deleted'), () => { tab.setDirty(false); tab.close() })
+    }
+  } })
+  if (doc && status === 'posted' && meta.postable && allowed(type.startsWith('sales') ? 'sales.invoices.void' : 'purchases.invoices.void')) moreActions.push({ label: t('إلغاء المستند', 'Void document'), icon: Ban, danger: true, onSelect: () => { void voidDoc() } })
 
   return (
     <div className="document-workspace flex min-h-full flex-col">
@@ -328,15 +340,8 @@ export default function DocumentEditor() {
           {!readOnly && (
             <>
               <Button icon={Save} onClick={() => save()} loading={saving && !postOpen} kbd="Ctrl S">{t('حفظ', 'Save')}</Button>
-              {meta.postable && allowed(meta.postPermission) && <Button variant="primary" icon={StampIcon} onClick={() => validate() && setPostOpen(true)} kbd="F9">{t('ترحيل', 'Post')}</Button>}
+              {meta.postable && allowed(meta.postPermission) && <Button variant="primary" icon={StampIcon} onClick={() => validate() && setPostOpen(true)} kbd="F9">{type === 'sales_invoice' ? t('إتمام البيع', 'Complete sale') : type === 'purchase_invoice' ? t('تأكيد الشراء', 'Confirm purchase') : isReturn ? t('تأكيد المرتجع', 'Confirm return') : t('تأكيد', 'Confirm')}</Button>}
             </>
-          )}
-          {doc && status === 'draft' && allowed(meta.permission) && (
-            <Button variant="ghost" icon={Trash2} onClick={async () => {
-              if (await confirmDialog({ title: t('حذف المسودة؟', 'Delete this draft?'), danger: true, confirmLabel: t('حذف', 'Delete') })) {
-                await action(() => api.del(`/documents/${type}/${id}`), t('تم الحذف', 'Deleted'), () => tab.close())
-              }
-            }} aria-label={t('حذف', 'Delete')} />
           )}
           {/* Quotation and order workflow */}
           {doc && type === 'sales_quotation' && status === 'draft' && <Button icon={Send} onClick={() => action(() => api.post(`/documents/${type}/${id}/send`), t('تم تعليم العرض كمرسل', 'Marked as sent'))}>{t('تم الإرسال', 'Mark sent')}</Button>}
@@ -350,11 +355,7 @@ export default function DocumentEditor() {
           {doc && isInvoice && status === 'posted' && toNumber(doc.outstanding) > 0 && can('vouchers.manage') && (
             <Button icon={HandCoins} onClick={() => navigate(`/finance/vouchers/${isSales ? 'receipt' : 'payment'}/new?party=${doc.party_id}&invoice=${doc.id}&amount=${doc.outstanding}`)}>{isSales ? t('تحصيل', 'Receive payment') : t('سداد', 'Pay')}</Button>
           )}
-          {doc?.service_visit_id && can('service.view') && <Button onClick={() => navigate(`/service/visits?open=${doc.service_visit_id}`)}>{t('زيارة الخدمة', 'Service visit')}</Button>}
-          {doc?.party_id && allowed(isSales ? 'customers.view' : 'suppliers.view') && <Button onClick={() => navigate(`/parties/view/${doc.party_id}`)}>{isSales ? t('ملف العميل', 'Customer profile') : t('ملف المورد', 'Supplier profile')}</Button>}
-          <Button icon={Printer} onClick={() => print('A4')} kbd="Ctrl P">{t('طباعة', 'Print')}</Button>
-          {type === 'sales_invoice' && <Button icon={ReceiptText} onClick={() => print('receipt80')} aria-label={t('إيصال حراري', 'Thermal receipt')} />}
-          {doc && status === 'posted' && meta.postable && allowed(type.startsWith('sales') ? 'sales.invoices.void' : 'purchases.invoices.void') && <Button variant="danger" icon={Ban} onClick={voidDoc}>{t('إلغاء', 'Void')}</Button>}
+          <MenuButton items={moreActions}>{t('إجراءات أخرى', 'More actions')}</MenuButton>
         </div>
       </div>
 

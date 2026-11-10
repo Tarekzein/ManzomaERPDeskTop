@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { ReportPeriodContext } from '@/workspace/useReportRange'
 import { addDays, startOfMonth, startOfYear, today } from '@/lib/format'
 import { useT } from '@/store/prefs'
 
@@ -14,8 +16,10 @@ export function lastMonth(): Range {
   return { from: iso(first), to: iso(last) }
 }
 
-export function DateRange({ value, onChange, presets = true }: { value: Range; onChange: (r: Range) => void; presets?: boolean }) {
+export function DateRange({ value, onChange, presets = true, workspaceToolbar = false }: { value: Range; onChange: (r: Range) => void; presets?: boolean; workspaceToolbar?: boolean }) {
   const t = useT()
+  const shared = useContext(ReportPeriodContext)
+  if (shared && !workspaceToolbar) return null
   const options: { key: string; label: string; range: () => Range }[] = [
     { key: 'today', label: t('اليوم', 'Today'), range: () => ({ from: today(), to: today() }) },
     { key: '7', label: t('7 أيام', '7 days'), range: () => ({ from: addDays(today(), -6), to: today() }) },

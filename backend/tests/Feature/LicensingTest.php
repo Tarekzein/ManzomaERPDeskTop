@@ -8,12 +8,19 @@ use App\Control\Models\License;
 use App\Control\Models\LicensedCompany;
 use App\Control\Models\LicensedDevice;
 use App\Control\Models\LicenseEvent;
+use App\Control\Resources\Pages\ListCompanies;
+use App\Control\Resources\Pages\ListDevices;
+use App\Control\Resources\Pages\ListEvents;
+use App\Control\Resources\Pages\ManageAdmins;
 use App\Control\Resources\Pages\ManageLicenses;
 use App\Control\Services\CompanyReconciliation;
 use App\Control\Services\CompanyRegistrationService;
+use App\Control\Services\ControlAdminService;
 use App\Control\Services\ControlBackupService;
 use App\Control\Services\LicenseService;
 use App\Control\Services\LicenseSigner;
+use App\Control\Support\ControlDetails;
+use App\Control\Support\ControlTable;
 use App\Models\User;
 use App\Modules\Core\Services\SettingsService;
 use Filament\Actions\Testing\TestAction;
@@ -28,6 +35,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Spatie\Permission\PermissionRegistrar;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 use Symfony\Component\Process\Process;
 use Tests\TestCase;
 
@@ -287,7 +295,7 @@ class LicensingTest extends TestCase
         try {
             app(LicenseService::class)->allocate($license, $this->device(1, $existing), 1, true);
             $this->fail('Expected cap');
-        } catch (ValidationException|\Symfony\Component\HttpKernel\Exception\HttpException) {
+        } catch (ValidationException|HttpException) {
         }
         $this->assertSame(0, LicensedDevice::count());
         $this->assertSame(0, LicensedCompany::count());
@@ -385,7 +393,8 @@ class LicensingTest extends TestCase
         $this->getJson('/api/licensed-probe', $headers)->assertOk();
         $this->getJson('/api/licensed-probe', $headers)->assertForbidden();
         $this->getJson('/api/licensed-probe', ['X-Manzoma-LAN' => '1'])->assertForbidden();
-        $tampered = $peerEnvelope; $tampered['payload'] .= 'x';
+        $tampered = $peerEnvelope;
+        $tampered['payload'] .= 'x';
         $bad = $this->headers(2, company: $company) + ['X-Manzoma-LAN' => '1', 'X-Offline-Certificate' => LicenseSigner::encode(json_encode($tampered))];
         $this->getJson('/api/licensed-probe', $bad)->assertForbidden();
         $claims = app(LicenseSigner::class)->verify($peerEnvelope);
@@ -743,5 +752,134 @@ class LicensingTest extends TestCase
         file_put_contents($this->keydir.'/companies.json', 'broken');
         $this->assertSame(1, Artisan::call('erp:queue-supervise', ['--once' => true]));
         $this->assertStringContainsString('registry is invalid', Artisan::output());
+    }
+
+    private function controlOperator(): ControlAdmin
+    {
+        $operator = ControlAdmin::create(['name' => 'Operator', 'email' => 'operator@example.test', 'password' => 'test-only-long-password']);
+        $this->actingAs($operator, 'control');
+        Filament::setCurrentPanel(Filament::getPanel('control'));
+
+        return $operator;
+    }
+
+    public function test_admin_license_lifecycle_preserves_offline_reservations(): void
+    {
+        $operator = $this->controlOperator();
+        $license = $this->license();
+        $service = app(LicenseService::class);
+        $service->activate($license->id.'.'.$license->activation_secret, $this->device(), '127.0.0.1');
+        $service->reserveOffline(LicensedDevice::firstOrFail(), (string) Str::uuid());
+        $reservation = LicensedDevice::firstOrFail()->offline_reserved_until;
+        Livewire::test(ManageLicenses::class)->callAction(TestAction::make('suspend')->table($license))->assertHasNoActionErrors();
+        $this->postJson('/api/licensing/activate', ['activation_key' => $license->id.'.'.$license->activation_secret, 'request' => $this->device(2)])->assertUnprocessable();
+        $this->assertSame('suspended', $license->fresh()->status);
+        $this->assertTrue($reservation->equalTo(LicensedDevice::firstOrFail()->offline_reserved_until));
+        Livewire::test(ManageLicenses::class)->callAction(TestAction::make('renew')->table($license), data: ['expires_at' => now()->addYears(2)->format('Y-m-d H:i:s')])->assertHasNoActionErrors();
+        $this->assertSame('suspended', $license->fresh()->status);
+        $this->assertTrue($license->fresh()->expires_at->gt(now()->addMonths(23)));
+        Livewire::test(ManageLicenses::class)->callAction(TestAction::make('renew')->table($license), data: ['expires_at' => now()->addMonth()->format('Y-m-d H:i:s')])->assertHasActionErrors(['expires_at']);
+        Livewire::test(ManageLicenses::class)->callAction(TestAction::make('resume')->table($license))->assertHasNoActionErrors();
+        $this->assertSame('active', $license->fresh()->status);
+        Livewire::test(ManageLicenses::class)->callAction(TestAction::make('revokeLicense')->table($license))->assertHasNoActionErrors();
+        $this->assertSame('revoked', $license->fresh()->status);
+        $this->assertTrue(LicenseEvent::where('event', 'license.renewed')->where('actor_id', $operator->id)->exists());
+    }
+
+    public function test_key_replacement_rejects_old_keys_and_keeps_existing_devices(): void
+    {
+        $this->controlOperator();
+        $license = $this->license();
+        $oldKey = $license->id.'.'.$license->activation_secret;
+        app(LicenseService::class)->activate($oldKey, $this->device(), '127.0.0.1');
+        Livewire::test(ManageLicenses::class)->callAction(TestAction::make('rotateKey')->table($license))->assertHasNoActionErrors();
+        $newKey = $license->id.'.'.$license->fresh()->activation_secret;
+        $this->assertNotSame($oldKey, $newKey);
+        $this->postJson('/api/licensing/activate', ['activation_key' => $oldKey, 'request' => $this->device(2)])->assertUnprocessable();
+        $this->postJson('/api/licensing/activate', ['activation_key' => $newKey, 'request' => $this->device(2)])->assertOk();
+        $this->postJson('/api/licensing/refresh', [], $this->headers(1, '/api/licensing/refresh', method: 'POST'))->assertOk();
+        $this->assertSame([], LicenseEvent::where('event', 'activation.rotated')->firstOrFail()->details);
+    }
+
+    public function test_audit_details_are_localized_and_escape_nested_values(): void
+    {
+        $this->controlOperator();
+        $license = $this->license();
+        $event = LicenseEvent::create(['license_id' => $license->id, 'event' => 'device.activated', 'created_at' => now(), 'details' => [
+            'new_slots' => 0, 'status' => 'active', 'nested' => ['name' => '<script>alert(1)</script>', 'enabled' => false], 'activation_secret' => 'never-show-this',
+        ]]);
+        foreach (['en', 'ar'] as $locale) {
+            app()->setLocale($locale);
+            $page = Livewire::test(ListEvents::class)->assertSee(__('control.new_slots'))->assertDontSee('never-show-this');
+            $page->mountAction(TestAction::make('details')->table($event));
+            $html = $page->getMountedActionModalHtml();
+            $this->assertStringContainsString(__('control.status_active'), $html);
+            $this->assertStringContainsString('&lt;script&gt;', $html);
+            $this->assertStringNotContainsString('<script>alert(1)</script>', $html);
+            $this->assertStringNotContainsString('never-show-this', $html);
+        }
+        $rows = ControlDetails::rows(['new_slots' => 0, 'enabled' => false]);
+        $this->assertSame('0', $rows[0]['value']);
+        $this->assertSame(__('control.no'), $rows[1]['value']);
+    }
+
+    public function test_admin_exports_include_every_matching_row_and_exclude_secrets(): void
+    {
+        $operator = $this->controlOperator();
+        $licenses = collect(range(1, 12))->map(fn ($n) => $this->license(['customer_name' => 'Export customer '.$n]));
+        $other = $this->license(['customer_name' => 'Excluded customer', 'status' => 'suspended']);
+        $page = Livewire::test(ManageLicenses::class)->filterTable('status', 'active')->assertCountTableRecords(12)
+            ->callAction(TestAction::make('export')->table())->assertFileDownloaded();
+        $csv = base64_decode($page->effects['download']['content']);
+        $this->assertStringContainsString('Export customer 12', $csv);
+        $this->assertStringNotContainsString('Excluded customer', $csv);
+        $this->assertStringNotContainsString($licenses->first()->activation_secret, $csv);
+        $this->assertSame(13, count(array_filter(explode("\n", trim($csv)))));
+        $this->assertSame("'=SUM(1,2)", ControlTable::csvValue('=SUM(1,2)'));
+        Livewire::test(ListEvents::class)->filterTable('license_id', $other->id)->assertCountTableRecords(1);
+        $this->assertTrue(LicenseEvent::where('event', 'report.exported')->where('actor_id', $operator->id)->exists());
+    }
+
+    public function test_device_name_saves_and_management_tables_open_details(): void
+    {
+        $this->controlOperator();
+        $license = $this->license();
+        app(LicenseService::class)->activate($license->id.'.'.$license->activation_secret, $this->device(), '127.0.0.1');
+        $device = LicensedDevice::firstOrFail();
+        app(LicenseService::class)->reserveOffline($device, (string) Str::uuid());
+        Livewire::test(ListDevices::class)
+            ->callAction(TestAction::make('rename')->table($device), data: ['name' => 'Main office'])->assertHasNoActionErrors();
+        $this->assertSame('Main office', $device->fresh()->name);
+        app(LicenseService::class)->allocate($license, $this->device(), 0, true);
+        $this->assertSame('Main office', $device->fresh()->name);
+        foreach ([[ManageLicenses::class, $license], [ListDevices::class, $device], [ListCompanies::class, LicensedCompany::firstOrFail()]] as [$pageClass, $record]) {
+            $page = Livewire::test($pageClass);
+            if ($record instanceof LicensedCompany) {
+                $page->filterTable('registration_state', 'reserved');
+            }
+            $page->mountAction(TestAction::make('details')->table($record));
+            $this->assertStringContainsString('Filter company', $page->getMountedActionModalHtml());
+        }
+    }
+
+    public function test_administrator_management_preserves_passwords_and_prevents_lockout(): void
+    {
+        $operator = $this->controlOperator();
+        $this->get('/control/admins')->assertOk();
+        $input = ['name' => 'Second operator', 'email' => 'second@example.test', 'password' => 'second-password-1234', 'password_confirmation' => 'second-password-1234', 'active' => true];
+        Livewire::test(ManageAdmins::class)->callAction('create', data: $input)->assertHasNoActionErrors();
+        $second = ControlAdmin::where('email', 'second@example.test')->firstOrFail();
+        $this->assertTrue(Hash::check($input['password'], $second->password));
+        $hash = $second->password;
+        Livewire::test(ManageAdmins::class)->callAction(TestAction::make('edit')->table($second), data: ['name' => 'Updated operator', 'email' => $second->email, 'password' => '', 'password_confirmation' => '', 'active' => false])->assertHasNoActionErrors();
+        $this->assertSame($hash, $second->fresh()->password);
+        $this->actingAs($second->fresh(), 'control')->get('/control')->assertForbidden();
+        $this->actingAs($operator, 'control');
+        Livewire::test(ManageAdmins::class)->callAction(TestAction::make('edit')->table($operator), data: ['name' => $operator->name, 'email' => $operator->email, 'active' => false])->assertHasActionErrors(['active']);
+        $this->assertTrue($operator->fresh()->active);
+        $this->assertStringNotContainsString($input['password'], LicenseEvent::where('event', 'admin.created')->firstOrFail()->toJson());
+        auth('control')->logout();
+        $this->expectException(ValidationException::class);
+        app(ControlAdminService::class)->save(['name' => $operator->name, 'email' => $operator->email, 'active' => false], $operator);
     }
 }

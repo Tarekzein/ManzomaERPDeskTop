@@ -1,3 +1,8 @@
+import { useModalDraft } from '@/features/forms/useModalDraft'
+import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
+import { useTab } from '@/workspace/TabContext'
+import { useWorkspace } from '@/store/workspace'
+import { rowAction } from '@/components/rowAction'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
 import { useEffect, useState } from 'react'
@@ -49,7 +54,7 @@ export function Users() {
           <thead><tr><th>{t('الاسم', 'Name')}</th><th>{t('اسم الدخول', 'Username')}</th><th>{t('الدور', 'Role')}</th><th>{t('الفرع', 'Branch')}</th><th className="amount">{t('حد الخصم', 'Discount limit')}</th><th>{t('الحالة', 'Status')}</th><th style={{ width: 50 }} /></tr></thead>
           <tbody>
             {data.data.map((u: any) => (
-              <tr key={u.id} onDoubleClick={() => setEditing(u)} style={{ opacity: u.is_active ? 1 : 0.5 }}>
+              <tr key={u.id} {...rowAction(() => setEditing(u))} style={{ opacity: u.is_active ? 1 : 0.5 }}>
                 <td className="font-medium">{u.name} {u.is_salesperson && <Pill tone="brand">{t('مندوب', 'Rep')}</Pill>}</td>
                 <td className="num">{u.username}</td>
                 <td>{u.roles?.map((r: any) => roleLabel(r.name)).join('، ')}</td>
@@ -73,7 +78,8 @@ function UserForm({ user, roles, onClose }: { user: any; roles: any[]; onClose: 
   const refresh = useSession((s) => s.refreshLookups)
   const [form, setForm] = useState<any>({ ...user, email: user.email ?? '', phone: user.phone ?? '', password: '', roles: user.roles?.map((r: any) => (typeof r === 'string' ? r : r.name)) ?? [] })
   const [busy, setBusy] = useState(false)
-  const set = (p: any) => setForm((f: any) => ({ ...f, ...p }))
+  const draft = useModalDraft(`user:${user.id ?? 'new'}`, { form: { ...form, password: '' }, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
+  const set = (p: any) => { setForm((f: any) => ({ ...f, ...p })); draft.mark() }
   const save = async () => {
     setBusy(true)
     try {
@@ -86,6 +92,7 @@ function UserForm({ user, roles, onClose }: { user: any; roles: any[]; onClose: 
       else await api.post('/users', body)
       invalidate('/users', '/roles')
       await refresh()
+      await draft.complete()
       toast.success(t('تم حفظ المستخدم', 'User saved'))
       onClose()
     } catch (e: any) {
@@ -96,23 +103,25 @@ function UserForm({ user, roles, onClose }: { user: any; roles: any[]; onClose: 
     }
   }
   return (
-    <Modal title={user.id ? `${t('تعديل', 'Edit')} ${user.name}` : t('مستخدم جديد', 'New user')} size="wide" onClose={() => { if (!busy) onClose() }} footer={<><Button disabled={busy} onClick={onClose}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
-      {custom.renderRecord(form, setForm, DOMAIN_FORM_WIDGETS, busy, ['core.name', 'core.username', 'core.email', 'core.phone', 'core.locale'])}
+    <><Modal busy={busy} title={user.id ? `${t('تعديل', 'Edit')} ${user.name}` : t('مستخدم جديد', 'New user')} size="wide" onClose={draft.close} footer={<><Button disabled={busy} onClick={draft.close}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
+      {draft.banner}<div onChangeCapture={draft.mark}>{custom.renderRecord(form, value => { setForm(value); draft.mark() }, DOMAIN_FORM_WIDGETS, busy, ['core.name', 'core.username', 'core.email', 'core.phone', 'core.locale'])}</div>
       <div className="mt-4 max-w-md"><Field label={user.id ? t('كلمة مرور جديدة', 'New password') : t('كلمة المرور', 'Password')} hint={user.id ? t('اتركها فارغة للإبقاء عليها', 'Leave empty to keep') : t('6 أحرف على الأقل', 'At least 6 characters')}><Input disabled={busy} type="password" value={form.password} onChange={(event) => set({ password: event.target.value })} autoComplete="new-password" /></Field></div>
       <div className="mt-4">
         <div className="mb-2 text-[13px] font-semibold">{t('الأدوار', 'Roles')}</div>
         <div className="flex flex-wrap gap-4">{roles.map((r) => <Check key={r.id} checked={form.roles.includes(r.name)} onChange={(v) => set({ roles: v ? [...form.roles, r.name] : form.roles.filter((x: string) => x !== r.name) })} label={t(r.label, r.label_en)} />)}</div>
       </div>
       <div className="mt-4"><Check checked={Boolean(form.is_active)} onChange={(v) => set({ is_active: v })} label={t('الحساب نشط (إيقافه يسجل خروجه فوراً)', 'Account active (disabling signs the user out)')} /></div>
-    </Modal>
+    </Modal>{draft.guard}</>
   )
 }
 
 // ─── Roles ─────────────────────────────────────────────────────────────
 export function Roles() {
   const t = useT()
+  const tab = useTab()
   const { data, isLoading, error } = useApi<any>('/roles')
   const [selected, setSelected] = useState<any | null>(null)
+  const select = (role: any) => useWorkspace.getState().requestReplace(tab.tabId, () => setSelected({ ...role, selection: Date.now() }))
   useEffect(() => {
     if (!selected && data?.data?.length) setSelected(data.data.find((r: any) => r.name !== 'admin') ?? data.data[0])
   }, [data])
@@ -120,31 +129,33 @@ export function Roles() {
   if (error) return <ErrorBox error={error} />
   return (
     <div className="grid gap-4" style={{ gridTemplateColumns: '240px minmax(0,1fr)' }}>
-      <Sheet title={t('الأدوار', 'Roles')} actions={<Button size="sm" variant="ghost" icon={Plus} onClick={() => setSelected({ name: '', label: '', label_en: '', permissions: [], isNew: true })} aria-label={t('دور جديد', 'New role')} />}>
+      <Sheet title={t('الأدوار', 'Roles')} actions={<Button size="sm" variant="ghost" icon={Plus} onClick={() => select({ name: '', label: '', label_en: '', permissions: [], isNew: true })} aria-label={t('دور جديد', 'New role')} />}>
         <ul className="m-0 list-none p-1">
           {data.data.map((r: any) => (
             <li key={r.id}>
-              <button className={`option w-full rounded-md border-0 text-start ${selected?.id === r.id ? 'active' : ''}`} style={{ background: selected?.id === r.id ? 'var(--ledger-soft)' : 'transparent' }} onClick={() => setSelected(r)}>
+              <button className={`option w-full rounded-md border-0 text-start ${selected?.id === r.id ? 'active' : ''}`} style={{ background: selected?.id === r.id ? 'var(--ledger-soft)' : 'transparent' }} onClick={() => select(r)}>
                 <div className="flex items-center justify-between gap-2"><span>{t(r.label, r.label_en)}</span><span className="muted num text-[11px]">{r.users_count}</span></div>
               </button>
             </li>
           ))}
         </ul>
       </Sheet>
-      {selected && <RoleEditor key={selected.id ?? 'new'} role={selected} catalog={data.catalog} onSaved={(roles) => setSelected(roles.find((r: any) => r.name === selected.name) ?? null)} />}
+      {selected && <RoleEditor key={`${selected.id ?? 'new'}:${selected.selection ?? 0}`} role={selected} catalog={data.catalog} onSaved={(roles) => setSelected(roles.find((r: any) => r.name === selected.name) ?? null)} />}
     </div>
   )
 }
 
 function RoleEditor({ role, catalog, onSaved }: { role: any; catalog: Record<string, string[]>; onSaved: (roles: any[]) => void }) {
   const t = useT()
+  const tab = useTab()
   const custom = useDynamicFields('roles', role)
   const [identity, setIdentity] = useState<Record<string, unknown>>({ name: role.name })
   const name = String(identity.name ?? '')
   const [perms, setPerms] = useState<Set<string>>(new Set(role.permissions))
   const [busy, setBusy] = useState(false)
   const isAdmin = role.name === 'admin'
-  const toggle = (p: string, on: boolean) => setPerms((s) => { const n = new Set(s); if (on) n.add(p); else n.delete(p); return n })
+  const recovery = useRecoverableDraft(`role:${role.id ?? 'new'}`, { identity, permissions: [...perms], custom: custom.values }, draft => { setIdentity(draft.identity); setPerms(new Set(draft.permissions)); custom.setValues(draft.custom); tab.setDirty(true) }, !isAdmin)
+  const toggle = (p: string, on: boolean) => { tab.setDirty(true); setPerms(s => { const n = new Set(s); if (on) n.add(p); else n.delete(p); return n }) }
   return (
     <Sheet title={<span className="inline-flex items-center gap-2"><ShieldCheck size={15} />{role.isNew ? t('دور جديد', 'New role') : t(role.label, role.label_en)}</span>} actions={!isAdmin && <Button size="sm" variant="primary" loading={busy} onClick={async () => {
       setBusy(true)
@@ -153,6 +164,7 @@ function RoleEditor({ role, catalog, onSaved }: { role: any; catalog: Record<str
         const r = role.isNew ? await api.post('/roles', body) : await api.put(`/roles/${role.id}`, body)
         custom.acceptSaved(r.data.find((saved: any) => role.id ? saved.id === role.id : saved.name === name))
         invalidate('/roles')
+        await recovery.clear(); tab.setDirty(false)
         toast.success(t('تم حفظ الدور', 'Role saved'))
         onSaved(r.data)
       } catch (e: any) {
@@ -163,8 +175,9 @@ function RoleEditor({ role, catalog, onSaved }: { role: any; catalog: Record<str
       }
     }}>{t('حفظ', 'Save')}</Button>}>
       {isAdmin ? <div className="muted p-4">{t('مدير النظام لديه كل الصلاحيات ولا يمكن تعديله.', 'The administrator has every permission and cannot be changed.')}</div> : (
-        <div className="p-4">
-          {custom.renderRecord(identity, (next) => setIdentity({ ...next, name: String(next.name ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '') }), DOMAIN_FORM_WIDGETS, busy)}
+        <div className="p-4" onChangeCapture={() => tab.setDirty(true)}>
+          {recovery.banner}
+          {custom.renderRecord(identity, next => { setIdentity({ ...next, name: String(next.name ?? '').toLowerCase().replace(/[^a-z0-9_]/g, '') }); tab.setDirty(true) }, DOMAIN_FORM_WIDGETS, busy)}
       <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>
             {Object.entries(catalog).map(([group, list]) => {
               const all = list.every((p) => perms.has(p))

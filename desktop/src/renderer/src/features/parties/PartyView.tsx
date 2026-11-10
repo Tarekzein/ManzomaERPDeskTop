@@ -1,3 +1,4 @@
+import { useViewState } from '@/workspace/useViewState'
 import { useState } from 'react'
 import { CalendarPlus, FilePlus2, HandCoins, Pencil, Phone, Plus, Printer, Wallet } from 'lucide-react'
 import { useApi } from '@/lib/query'
@@ -22,14 +23,14 @@ import { PartyForm } from './PartyForm'
 export default function PartyView() {
   const t = useT()
   const allowed = useCan()
-  const { params } = useTab()
-  const [view, setView] = useState('service')
-  const [range, setRange] = useState({ from: startOfYear(), to: today() })
+  const { params, area } = useTab()
+  const [view, setView] = useViewState('view', 'invoices')
+  const [range, setRange] = useViewState('range', { from: startOfYear(), to: today() })
   const [edit, setEdit] = useState(false)
   const [activity, setActivity] = useState(false)
   const party = useApi<any>(`/parties/${params.id}`)
   const p = party.data?.data
-  const isCustomer = Boolean(p?.is_customer)
+  const isCustomer = Boolean(p?.is_customer && !(area === 'purchasing' && p?.is_supplier))
   const service = isCustomer && allowed('service.view')
   const current = !service && view === 'service' ? 'invoices' : view
   const overview = useApi<any>(current === 'invoices' ? `/parties/${params.id}/overview` : null)
@@ -40,12 +41,14 @@ export default function PartyView() {
   const coordinator = allowed('service.manage') && allowed('service.view_all')
   useTabTitle(p ? nameOf(p) : undefined)
   if (party.isLoading) return <Spinner />
-  if (party.error) return <ErrorBox error={party.error} />
+  if (party.error) return <ErrorBox error={party.error} onRetry={() => { void party.refetch() }} />
   if (!p) return null
   const summary = party.data.summary
   return <div className="grid gap-4 p-5">
     <PageHeader title={nameOf(p)} actions={<>
-      {isCustomer && coordinator && <Button variant="primary" icon={CalendarPlus} onClick={() => navigate(newRequestPath(p.id))}>{t('طلب خدمة', 'Request service')}</Button>}
+      {isCustomer && allowed('sales.invoices') && <Button variant="primary" icon={FilePlus2} onClick={() => navigate(`/docs/sales_invoice/new?party=${p.id}`)}>{t('بيع للعميل', 'New sale')}</Button>}
+      {!isCustomer && p.is_supplier && allowed('purchases.invoices') && <Button variant="primary" icon={FilePlus2} onClick={() => navigate(`/docs/purchase_invoice/new?party=${p.id}`)}>{t('شراء من المورد', 'New purchase')}</Button>}
+      {isCustomer && coordinator && <Button variant="default" icon={CalendarPlus} onClick={() => navigate(newRequestPath(p.id))}>{t('طلب خدمة', 'Request service')}</Button>}
       {allowed(p.is_supplier && !p.is_customer ? 'suppliers.manage' : 'customers.manage') && <Button icon={Pencil} onClick={() => setEdit(true)}>{t('تعديل', 'Edit')}</Button>}
     </>} />
     <div className="flex flex-wrap items-center gap-4 rounded-lg p-4" style={{ background: 'var(--sheet-2)' }}>

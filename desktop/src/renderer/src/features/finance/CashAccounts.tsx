@@ -1,3 +1,4 @@
+import { useModalDraft } from '@/features/forms/useModalDraft'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
 import { useState } from 'react'
@@ -15,10 +16,11 @@ import { Modal } from '@/components/Dialogs'
 /** Cash boxes and bank accounts with live balances. */
 export default function CashAccounts() {
   const t = useT()
-  const { data, isLoading, error } = useApi<any>('/cash-accounts')
+  const { data, isLoading, error, refetch } = useApi<any>('/cash-accounts')
   const [editing, setEditing] = useState<any | null>(null)
   if (isLoading) return <Spinner />
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} onRetry={() => { void refetch() }} />
+  if (!data) return <Spinner />
   const rows: any[] = data.data
   const cash = rows.filter((r) => r.type === 'cash')
   const banks = rows.filter((r) => r.type === 'bank')
@@ -32,7 +34,7 @@ export default function CashAccounts() {
           <table className="ledger">
             <tbody>
               {list.map((r) => (
-                <tr key={r.id} className="cursor-pointer" onDoubleClick={() => navigate(`/finance/treasury/${r.id}`)} style={{ opacity: r.is_active ? 1 : 0.5 }}>
+                <tr key={r.id} className="cursor-pointer" tabIndex={0} onClick={event => { if (!(event.target as HTMLElement).closest('button, a, input, select')) navigate(`/finance/treasury/${r.id}`) }} onKeyDown={event => { if (event.key === 'Enter' && event.target === event.currentTarget) navigate(`/finance/treasury/${r.id}`) }} style={{ opacity: r.is_active ? 1 : 0.5 }}>
                   <td style={{ width: 70 }} className="num muted">{r.code}</td>
                   <td>
                     <div className="font-medium">{nameOf(r)}</div>
@@ -83,9 +85,10 @@ function CashAccountForm({ row, onClose }: { row: any; onClose: () => void }) {
   const refresh = useSession((s) => s.refreshLookups)
   const [form, setForm] = useState({ ...row, name_en: row.name_en ?? '', bank_name: row.bank_name ?? '', account_number: row.account_number ?? '', iban: row.iban ?? '' })
   const [busy, setBusy] = useState(false)
+  const draft = useModalDraft(`cash-account:${row.id ?? 'new'}`, { form, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   return (
-    <Modal title={row.id ? t('تعديل', 'Edit') : t('خزينة أو حساب بنكي جديد', 'New cash box or bank account')} onClose={onClose} footer={<>
-      <Button onClick={onClose}>{t('إلغاء', 'Cancel')}</Button>
+    <><Modal busy={busy} title={row.id ? t('تعديل', 'Edit') : t('خزينة أو حساب بنكي جديد', 'New cash box or bank account')} onClose={draft.close} footer={<>
+      <Button onClick={draft.close}>{t('إلغاء', 'Cancel')}</Button>
       <Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length} onClick={async () => {
         setBusy(true)
         try {
@@ -94,7 +97,8 @@ function CashAccountForm({ row, onClose }: { row: any; onClose: () => void }) {
           else await api.post('/cash-accounts', body)
           invalidate('/cash-accounts', '/accounts')
           await refresh()
-          toast.success(t('تم الحفظ', 'Saved'))
+          await draft.complete()
+      toast.success(t('تم الحفظ', 'Saved'))
           onClose()
         } catch (e: any) {
       custom.capture(e)
@@ -104,7 +108,7 @@ function CashAccountForm({ row, onClose }: { row: any; onClose: () => void }) {
         }
       }}>{t('حفظ', 'Save')}</Button>
     </>}>
-      {custom.renderRecord(form, setForm, DOMAIN_FORM_WIDGETS)}
-    </Modal>
+      <div onChangeCapture={draft.mark}>{draft.banner}{custom.renderRecord(form, value => { setForm(value); draft.mark() }, DOMAIN_FORM_WIDGETS)}</div>
+    </Modal>{draft.guard}</>
   )
 }

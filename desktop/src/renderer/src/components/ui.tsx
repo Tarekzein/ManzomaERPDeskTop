@@ -36,6 +36,7 @@ export interface MenuEntry {
   icon?: LucideIcon
   hint?: string
   danger?: boolean
+  disabled?: boolean
   onSelect: () => void
 }
 
@@ -58,7 +59,7 @@ export function MenuButton({ items, header, align = 'end', children, ...button }
       }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
       e.preventDefault()
-      const list = [...(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
+      const list = [...(root.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)') ?? [])]
       const at = list.indexOf(document.activeElement as HTMLElement)
       list[(at + (e.key === 'ArrowDown' ? 1 : list.length - 1)) % list.length]?.focus()
     }
@@ -85,6 +86,8 @@ export function MenuButton({ items, header, align = 'end', children, ...button }
               <button
                 key={i}
                 role="menuitem"
+                type="button"
+                disabled={item.disabled}
                 className={clsx('menu-item', item.danger && 'danger')}
                 onClick={() => {
                   setOpen(false)

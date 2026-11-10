@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useViewState } from '@/workspace/useViewState'
 import { Plus } from 'lucide-react'
 import { ListPage } from '@/components/ListPage'
 import { DateRange, type Range } from '@/components/DateRange'
@@ -26,10 +26,10 @@ export default function DocumentList() {
   const type = params.type as TradeType
   const meta = DOC_TYPES[type]
   const isInvoice = type === 'sales_invoice' || type === 'purchase_invoice'
-  const [range, setRange] = useState<Range>({ from: query.get('from') ?? startOfMonth(), to: query.get('to') ?? today() })
-  const [status, setStatus] = useState(query.get('status') ?? '')
-  const [payment, setPayment] = useState(query.get('payment_status') ?? '')
-  const [salesperson, setSalesperson] = useState<number | null>(null)
+  const [range, setRange] = useViewState<Range>('range', { from: query.get('from') ?? startOfMonth(), to: query.get('to') ?? today() })
+  const [status, setStatus] = useViewState('status', query.get('status') ?? '')
+  const [payment, setPayment] = useViewState('payment', query.get('payment_status') ?? '')
+  const [salesperson, setSalesperson] = useViewState<number | null>('salesperson', null)
 
   return (
     <ListPage

@@ -1,7 +1,10 @@
+import { rowAction } from '@/components/rowAction'
+import { useReportRange } from '@/workspace/useReportRange'
+import { useViewState } from '@/workspace/useViewState'
 import { useState, type ReactNode } from 'react'
 import { Download, Printer } from 'lucide-react'
 import { useApi } from '@/lib/query'
-import { date, money, percent, startOfMonth, startOfYear, today, toNumber } from '@/lib/format'
+import { date, money, percent, today, toNumber } from '@/lib/format'
 import { docLabel } from '@/lib/docTypes'
 import { exportCsv, type CsvColumn } from '@/lib/csv'
 import { nameOf, useT } from '@/store/prefs'
@@ -51,7 +54,7 @@ function csv(name: string, rows: any[], columns: CsvColumn<any>[]) {
 // ─── Trial balance ─────────────────────────────────────────────────────
 function TrialBalance() {
   const t = useT()
-  const [range, setRange] = useState({ from: startOfYear(), to: today() })
+  const [range, setRange] = useReportRange()
   const [level, setLevel] = useState('')
   const [showZero, setShowZero] = useState(false)
   const { data, isLoading, error } = useApi<any>('/reports/finance/trial-balance', { ...range, level, show_zero: showZero ? 1 : undefined })
@@ -82,7 +85,7 @@ function TrialBalance() {
             </thead>
             <tbody>
               {data.rows.map((r: any) => (
-                <tr key={r.id} className={r.is_group ? 'font-semibold' : 'cursor-pointer'} onDoubleClick={() => navigate(`/finance/ledger/${r.id}`)}>
+                <tr key={r.id} className={r.is_group ? 'font-semibold' : 'cursor-pointer'} {...rowAction(() => navigate(`/finance/ledger/${r.id}`))}>
                   <td><span style={{ paddingInlineStart: (r.level ?? 0) * 16 }} className="inline-block"><span className="num muted">{r.code}</span> {nameOf(r)}</span></td>
                   {['opening_debit', 'opening_credit', 'period_debit', 'period_credit', 'closing_debit', 'closing_credit'].map((k) => <td key={k} className="amount num">{money(r[k], { blankZero: true })}</td>)}
                 </tr>
@@ -101,7 +104,7 @@ function TrialBalance() {
 // ─── Income statement ──────────────────────────────────────────────────
 function IncomeStatement() {
   const t = useT()
-  const [range, setRange] = useState({ from: startOfYear(), to: today() })
+  const [range, setRange] = useReportRange()
   const { data, isLoading, error } = useApi<any>('/reports/finance/income-statement', range)
   const title = t('قائمة الدخل', 'Income statement')
   const sub = `${date(range.from)} — ${date(range.to)}`
@@ -143,7 +146,7 @@ function Section({ title, lines, negative, total }: { title: string; lines: any[
     <>
       <tr className="section-head"><td colSpan={2}>{title}</td></tr>
       {lines.map((l) => (
-        <tr key={l.id} className="cursor-pointer" onDoubleClick={() => navigate(`/finance/ledger/${l.id}`)}>
+        <tr key={l.id} className="cursor-pointer" {...rowAction(() => navigate(`/finance/ledger/${l.id}`))}>
           <td style={{ paddingInlineStart: 28 }}><span className="num muted">{l.code}</span> {nameOf(l)}</td>
           <td className="amount"><Money value={negative ? -l.amount : l.amount} paren /></td>
         </tr>
@@ -159,14 +162,14 @@ function Subtotal({ label, value, note }: { label: string; value: number; note?:
 // ─── Balance sheet ─────────────────────────────────────────────────────
 function BalanceSheet() {
   const t = useT()
-  const [asOf, setAsOf] = useState(today())
+  const [asOf, setAsOf] = useViewState('asOf', today())
   const { data, isLoading, error } = useApi<any>('/reports/finance/balance-sheet', { as_of: asOf })
   const title = t('الميزانية العمومية', 'Balance sheet')
   const side = (label: string, block: any) => (
     <>
       <tr className="section-head"><td colSpan={2}>{label}</td></tr>
       {block.rows.filter((r: any) => Math.abs(toNumber(r.amount)) > 0.004).map((r: any) => (
-        <tr key={r.id} className={r.is_group ? 'font-semibold' : 'cursor-pointer'} onDoubleClick={() => !r.is_group && navigate(`/finance/ledger/${r.id}`)}>
+        <tr key={r.id} className={r.is_group ? 'font-semibold' : 'cursor-pointer'} {...rowAction(() => { if (!r.is_group) navigate(`/finance/ledger/${r.id}`) })}>
           <td style={{ paddingInlineStart: 12 + (r.level ?? 0) * 16 }}><span className="num muted">{r.code}</span> {nameOf(r)}</td>
           <td className="amount">{r.is_group ? <span className="muted"><Money value={r.amount} paren /></span> : <Money value={r.amount} paren />}</td>
         </tr>
@@ -216,7 +219,7 @@ const CASH_CATEGORIES: Record<string, [string, string]> = {
 }
 function CashFlow() {
   const t = useT()
-  const [range, setRange] = useState({ from: startOfMonth(), to: today() })
+  const [range, setRange] = useReportRange()
   const { data, isLoading, error } = useApi<any>('/reports/finance/cash-flow', range)
   const title = t('حركة النقدية', 'Cash movement')
   const label = (k: string) => t(...(CASH_CATEGORIES[k] ?? [k, k]))
@@ -245,7 +248,7 @@ function CashFlow() {
 // ─── VAT return ────────────────────────────────────────────────────────
 function Vat() {
   const t = useT()
-  const [range, setRange] = useState({ from: startOfMonth(), to: today() })
+  const [range, setRange] = useReportRange()
   const { data, isLoading, error } = useApi<any>('/reports/finance/vat', range)
   const title = t('إقرار ضريبة القيمة المضافة', 'VAT return')
   const rows = data ? [
@@ -276,7 +279,7 @@ function Vat() {
             <table className="ledger">
               <thead><tr><th>{t('المستند', 'Document')}</th><th>{t('التاريخ', 'Date')}</th><th>{t('الطرف', 'Party')}</th><th>{t('رقم التسجيل', 'Tax no.')}</th><th className="amount">{t('القيمة', 'Base')}</th><th className="amount">{t('الضريبة', 'VAT')}</th></tr></thead>
               <tbody>{data.documents.map((d: any) => (
-                <tr key={d.id} className="cursor-pointer" onDoubleClick={() => navigate(`/docs/${d.type}/${d.id}`)}>
+                <tr key={d.id} className="cursor-pointer" {...rowAction(() => navigate(`/docs/${d.type}/${d.id}`))}>
                   <td>{docLabel(d.type)} <span className="num">{d.number}</span></td><td className="num">{date(d.date)}</td><td>{d.party?.name}</td><td className="num muted">{d.party?.tax_number}</td>
                   <td className="amount"><Money value={d.net_total} /></td><td className="amount"><Money value={d.tax_total} /></td>
                 </tr>
@@ -311,7 +314,7 @@ function Aging({ kind }: { kind: 'receivable' | 'payable' }) {
             <table className="ledger">
               <thead><tr><th>{kind === 'receivable' ? t('العميل', 'Customer') : t('المورد', 'Supplier')}</th><th>{t('الهاتف', 'Phone')}</th>{buckets.map(([k, l]) => <th key={k} className="amount">{l}</th>)}<th className="amount">{t('إجمالي المفتوح', 'Open total')}</th><th className="amount">{t('رصيد الحساب', 'Account balance')}</th></tr></thead>
               <tbody>{data.rows.map((r: any) => (
-                <tr key={r.party?.id} className="cursor-pointer" onDoubleClick={() => navigate(`/parties/view/${r.party.id}`)}>
+                <tr key={r.party?.id} className="cursor-pointer" {...rowAction(() => navigate(`/parties/view/${r.party.id}`))}>
                   <td><span className="num muted">{r.party?.code}</span> {nameOf(r.party)}{r.party?.credit_limit && toNumber(r.balance) > toNumber(r.party.credit_limit) ? <span className="neg ms-2 text-[11px]">{t('تجاوز الحد', 'Over limit')}</span> : null}</td>
                   <td className="num muted" dir="ltr">{r.party?.mobile ?? r.party?.phone}</td>
                   {buckets.map(([k]) => <td key={k} className={`amount num ${k === 'd90_plus' && toNumber(r[k]) > 0 ? 'neg' : ''}`}>{money(r[k], { blankZero: true })}</td>)}

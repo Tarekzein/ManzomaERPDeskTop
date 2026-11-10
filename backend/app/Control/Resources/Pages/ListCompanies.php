@@ -7,5 +7,7 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListCompanies extends ListRecords
 {
+    use Concerns\HandlesControlErrors;
+
     protected static string $resource = CompanyResource::class;
 }

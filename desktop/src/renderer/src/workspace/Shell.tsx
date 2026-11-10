@@ -2,244 +2,121 @@ import { SetupGuideBanner } from '@/features/onboarding/SetupGuideBanner'
 import { Suspense, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { toast } from 'sonner'
-import { Bell, Building2, ChevronDown, Languages, Lock, LogOut, Moon, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen, Search, Sun, UserRound, X } from 'lucide-react'
-import { useWorkspace } from '@/store/workspace'
+import { ArrowLeft, Bell, Building2, Languages, Lock, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserRound } from 'lucide-react'
+import { useWorkspace, type Tab } from '@/store/workspace'
 import { can, setting, useCan, useSession } from '@/store/session'
-import { nameOf, tr, useName, usePrefs, useT } from '@/store/prefs'
+import { nameOf, tr, usePrefs, useT } from '@/store/prefs'
 import { commands, isDesktop, platform } from '@/lib/platform'
 import { api } from '@/lib/api'
-import { useApi } from '@/lib/query'
+import { queryClient, useApi } from '@/lib/query'
 import { date, today } from '@/lib/format'
 import { Button, ErrorBox, MenuButton, Spinner } from '@/components/ui'
-import { MENU, matchRoute, menuItemVisible, type MenuItem } from './routes'
+import { DateRange } from '@/components/DateRange'
+import { ReportPeriodContext, hasReportPeriod, initializeReportRange, useReportRange } from './useReportRange'
+import { Modal } from '@/components/Dialogs'
+import { matchRoute, QUICK_ACTIONS } from './routes'
+import { AREAS, allowedView, areaForPath, isRecordPath } from './areas'
 import { TabContext } from './TabContext'
 import { ErrorBoundary } from './ErrorBoundary'
 import { LockScreen } from './LockScreen'
 import { CommandPalette } from './CommandPalette'
 
 export function Shell() {
-  const { tabs, active, open, close, activate, closeOthers } = useWorkspace()
-  const phase = useSession((s) => s.phase)
+  const { tabs, active, showArea, showView, close, pending, resolveGuard } = useWorkspace()
+  const phase = useSession(s => s.phase)
+  const allowed = useCan()
+  const t = useT()
+  const companyKey = useWorkspace(state => state.key)
+  const [reportRange, setReportRange] = useReportRange()
+  useEffect(() => initializeReportRange(companyKey), [companyKey])
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('erp.sidebar') === 'collapsed')
-  const t = useT()
-
+  const current = tabs.find(tab => tab.id === active)
+  const areaKey = current?.area ?? areaForPath(current?.path ?? '/dashboard')
+  const area = AREAS.find(a => a.key === areaKey)!
+  const views = area.views.filter(view => allowedView(view, allowed))
+  const parent = tabs.find(tab => tab.id === current?.parentId)
+  const split = Boolean(parent && !isRecordPath(parent.path) && /^\/(parties\/view|crm\/leads\/\d|finance\/cheques\/\d|inventory\/card)/.test(current?.path ?? ''))
+  const rootPath = current?.path.split('?')[0] ?? '/dashboard'
+  const selected = [...views].sort((a, b) => b.path.length - a.path.length).find(view => rootPath === view.path || rootPath.startsWith(view.path + '/'))?.path ?? ''
+  const leave = (fn: () => void) => useWorkspace.getState().requestLeave(fn)
+  useEffect(() => commands.on(command => {
+    if (useSession.getState().phase !== 'ready') return
+    if (command === 'command-palette') setPaletteOpen(true)
+    if (command === 'lock') useSession.getState().lock()
+    if (command === 'switch-company') leave(() => { void useSession.getState().close() })
+    if (command === 'preferences' || command === 'about') useWorkspace.getState().open(command === 'about' ? '/settings/about' : '/settings/desktop', { origin: 'global' })
+    if (command === 'backup-now' && can('backup.manage')) api.post('/backups').then(() => toast.success(tr('تم إنشاء نسخة احتياطية', 'Backup created'))).catch(e => toast.error(e.message))
+  }), [])
   useEffect(() => {
-    return commands.on((command) => {
-      if (command === 'command-palette') setPaletteOpen(true)
-      if (command === 'lock') useSession.getState().lock()
-      if (command === 'switch-company') void useSession.getState().close()
-      if (command === 'preferences') open('/settings/desktop')
-      if (command === 'about') open('/settings/about')
-      if (command === 'backup-now') {
-        api.post('/backups').then(() => toast.success(tr('تم إنشاء نسخة احتياطية', 'Backup created'))).catch((e) => toast.error(e.message))
-      }
-    })
-  }, [open])
-
+    const protect = (event: BeforeUnloadEvent) => {
+      if (useWorkspace.getState().tabs.some(tab => tab.dirty)) { event.preventDefault(); event.returnValue = '' }
+    }
+    window.addEventListener('beforeunload', protect)
+    return () => window.removeEventListener('beforeunload', protect)
+  }, [])
+  useEffect(() => { if (active) void queryClient.invalidateQueries({ refetchType: 'active' }, { cancelRefetch: false }) }, [active])
   useIdleLock()
   useReminders()
-
-  const closeTab = (tab: (typeof tabs)[number]) => {
-    if (tab.dirty && !window.confirm(t('توجد تعديلات غير محفوظة. إغلاق التبويب؟', 'This tab has unsaved changes. Close it?'))) return
-    close(tab.id)
+  const toggle = () => { localStorage.setItem('erp.sidebar', collapsed ? 'open' : 'collapsed'); setCollapsed(!collapsed) }
+  const renderScreen = (tab: Tab, activeScreen: boolean, visible = activeScreen) => {
+    const match = matchRoute(tab.path)
+    const required = match?.params.section === 'profiles' && tab.path.startsWith('/service/') ? 'service.settings' : match?.params.section === 'reports' && tab.path.startsWith('/service/') ? 'service.reports' : match?.route.permission
+    const view = AREAS.flatMap(a => a.views).filter(v => tab.path.split('?')[0] === v.path || tab.path.startsWith(v.path + '/')).sort((a,b) => b.path.length-a.path.length)[0]
+    const permitted = (!required || allowed(required)) && (!view || allowedView(view, allowed))
+    return <TabContext.Provider value={{ tabId: tab.id, path: tab.path, params: match?.params ?? {}, query: match?.query ?? new URLSearchParams(), active: activeScreen && phase === 'ready', visible: visible && phase === 'ready' }}>
+      {!match ? <ErrorBox error={t('الصفحة غير موجودة', 'Page not found')} /> : !permitted ? <ErrorBox error={t('ليس لديك صلاحية لفتح هذه الصفحة.', 'You do not have access to this page.')} /> :
+        <ErrorBoundary><Suspense fallback={<Spinner />}><match.route.component key={`${tab.path}:${tab.revision ?? 0}`} /></Suspense></ErrorBoundary>}
+    </TabContext.Provider>
   }
-  // Tabs pattern: one tab stop, arrows move between tabs, Delete closes the focused tab.
-  const onTabKey = (e: React.KeyboardEvent<HTMLDivElement>, index: number) => {
-    const forward = document.dir === 'rtl' ? 'ArrowLeft' : 'ArrowRight'
-    const backward = document.dir === 'rtl' ? 'ArrowRight' : 'ArrowLeft'
-    const target = e.key === forward ? index + 1 : e.key === backward ? index - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : null
-    if (target !== null) {
-      e.preventDefault()
-      const next = tabs[(target + tabs.length) % tabs.length]
-      activate(next.id)
-      e.currentTarget.parentElement?.querySelector<HTMLElement>(`[data-tab="${next.id}"]`)?.focus()
-    } else if (e.key === 'Delete') {
-      e.preventDefault()
-      closeTab(tabs[index])
-    }
-  }
-
-  return (
-    <div className="grid h-full" style={{ gridTemplateColumns: collapsed ? '60px 1fr' : '240px 1fr' }}>
-      <Sidebar collapsed={collapsed} onToggle={() => {
-        localStorage.setItem('erp.sidebar', collapsed ? 'open' : 'collapsed')
-        setCollapsed(!collapsed)
-      }} />
-      <div className="flex min-w-0 flex-col" style={{ height: '100vh' }}>
-        <Topbar onSearch={() => setPaletteOpen(true)} />
-        <div className="tabstrip" role="tablist" aria-label={t('الشاشات المفتوحة', 'Open screens')}>
-          {tabs.map((tab, index) => {
-            const m = matchRoute(tab.path)
-            const title = tab.title || (m ? m.route.title(m.params) : tab.path)
-            return (
-              <div
-                key={tab.id}
-                data-tab={tab.id}
-                role="tab"
-                aria-selected={tab.id === active}
-                tabIndex={tab.id === active ? 0 : -1}
-                onKeyDown={(e) => onTabKey(e, index)}
-                className={clsx('tab', tab.id === active && 'active')}
-                onMouseDown={(e) => {
-                  if (e.button === 1) {
-                    e.preventDefault()
-                    close(tab.id)
-                  }
-                }}
-                onClick={() => activate(tab.id)}
-                onContextMenu={(e) => {
-                  e.preventDefault()
-                  closeOthers(tab.id)
-                }}
-                title={title}
-              >
-                {tab.dirty && <span className="dirty" aria-label={t('تعديلات غير محفوظة', 'Unsaved changes')} />}
-                <span className="tab-title">{title}</span>
-                {/* Out of the tab order: Delete on the focused tab closes it from the keyboard. */}
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  className="tab-close"
-                  aria-label={t('إغلاق التبويب', 'Close tab')}
-                  title={t('إغلاق (Delete)', 'Close (Delete)')}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    closeTab(tab)
-                  }}
-                >
-                  <X size={13} />
-                </button>
-              </div>
-            )
-          })}
-        </div>
-        <SetupGuideBanner />
-        <main className="relative min-h-0 flex-1" style={{ background: 'var(--sheet)' }}>
-          {tabs.map((tab) => {
-            const m = matchRoute(tab.path)
-            const visible = tab.id === active
-            return (
-              // Background tabs keep their size and scroll position but skip rendering;
-              // display:none would collapse charts to zero width.
-              <div key={tab.id} className="absolute inset-0 overflow-auto" style={visible ? undefined : { visibility: 'hidden', contentVisibility: 'hidden' }}>
-                {!m ? (
-                  <ErrorBox error={tr('الصفحة غير موجودة', 'Page not found')} />
-                ) : m.route.permission && !can(Array.isArray(m.route.permission) ? m.route.permission[0] : m.route.permission) && !(Array.isArray(m.route.permission) && m.route.permission.some((p) => can(p))) ? (
-                  <ErrorBox error={tr('ليس لديك صلاحية لفتح هذه الصفحة.', 'You do not have access to this page.')} />
-                ) : (
-                  <TabContext.Provider value={{ tabId: tab.id, path: tab.path, params: m.params, query: m.query, active: visible }}>
-                    <ErrorBoundary>
-                      <Suspense fallback={<Spinner />}>
-                        <m.route.component key={tab.path} />
-                      </Suspense>
-                    </ErrorBoundary>
-                  </TabContext.Provider>
-                )}
-              </div>
-            )
-          })}
-        </main>
-        <StatusBar />
-      </div>
-      {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
-      {phase === 'locked' && <LockScreen />}
-    </div>
-  )
-}
-
-/**
- * Sections fold like an accordion: only one is open at a time, and it follows
- * the screen in front, so the menu stays short however many modules there are.
- */
-function Sidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
-  const t = useT()
-  const allowed = useCan()
-  const activePath = useWorkspace((s) => s.tabs.find((x) => x.id === s.active)?.path ?? '')
-  const open = useWorkspace((s) => s.open)
-  const company = useSession((s) => s.info?.company)
-  const name = useName()
-  const rtl = usePrefs((s) => s.locale) === 'ar'
-  const [Fold, Unfold] = rtl ? [PanelRightClose, PanelRightOpen] : [PanelLeftClose, PanelLeftOpen]
-
-  const visible = (item: MenuItem) => menuItemVisible(item, allowed)
-  // A document opened from a list keeps that list highlighted.
-  const base = activePath.split('?')[0]
-  const isActive = (item: MenuItem) => base === item.path || base.startsWith(item.path + '/')
-  const currentGroup = MENU.find((g) => g.items.some(isActive))?.key ?? null
-  const [openGroup, setOpenGroup] = useState<string | null>(currentGroup)
-  useEffect(() => {
-    if (currentGroup) setOpenGroup(currentGroup)
-  }, [currentGroup])
-
-  const link = (item: MenuItem) => (
-    <button key={item.path} className={clsx('side-link', isActive(item) && 'active')} onClick={() => open(item.path)} title={collapsed ? t(item.ar, item.en) : undefined} aria-current={isActive(item) ? 'page' : undefined}>
-      <item.icon size={17} />
-      {!collapsed && <span className="truncate">{t(item.ar, item.en)}</span>}
-    </button>
-  )
-  const settings = MENU.find((g) => g.key === 'system')?.items.filter(visible) ?? []
-
-  return (
-    <nav className={clsx('sidebar flex min-h-0 flex-col', collapsed && 'collapsed')} aria-label={t('القائمة الرئيسية', 'Main menu')}>
-      <div className={clsx('sidebar-brand flex items-center gap-3', collapsed ? 'justify-center px-2' : 'px-3')} style={{ borderBottom: '1px solid rgba(255,255,255,0.06)' }}>
-        {company?.logo ? <img src={company.logo} alt="" className="h-9 w-9 shrink-0 rounded-md object-contain" style={{ background: '#fff' }} /> : <div className="sidebar-brandmark grid h-10 w-10 shrink-0 place-items-center rounded-xl text-[16px] font-bold" style={{ background: 'var(--action)', color: '#fff' }}>{(name(company) || 'M').slice(0, 1)}</div>}
-        {!collapsed && (
-          <div className="min-w-0 flex-1">
-            <div className="truncate font-semibold text-white">{name(company) || 'ManzomaERP'}</div>
-            <div className="truncate text-[11px]" style={{ color: 'var(--sidebar-ink-2)' }}>ManzomaERP</div>
-          </div>
-        )}
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
-        {MENU.map((group) => {
-          if (group.key === 'system') return null
-          const items = group.items.filter(visible)
-          if (!items.length) return null
-          // A one-page section (Today) is just a link.
-          if (group.items.length === 1) return link(items[0])
-          const expanded = openGroup === group.key && !collapsed
-          const label = t(group.ar, group.en)
-          return (
-            <div key={group.key} className="mt-0.5">
-              <button
-                className={clsx('side-group', group.key === currentGroup && 'current')}
-                aria-expanded={expanded}
-                title={collapsed ? label : undefined}
-                onClick={() => {
-                  if (collapsed) {
-                    onToggle()
-                    setOpenGroup(group.key)
-                  } else {
-                    setOpenGroup(expanded ? null : group.key)
-                  }
-                }}
-              >
-                <group.icon size={17} />
-                {!collapsed && (
-                  <>
-                    <span className="flex-1 truncate">{label}</span>
-                    <ChevronDown size={14} className="side-chevron" />
-                  </>
-                )}
-              </button>
-              {expanded && <div className="side-items">{items.map((item) => (
-                <button key={item.path} className={clsx('side-link', isActive(item) && 'active')} onClick={() => open(item.path)} aria-current={isActive(item) ? 'page' : undefined}>
-                  <span className="truncate">{t(item.ar, item.en)}</span>
-                </button>
-              ))}</div>}
-            </div>
-          )
-        })}
-      </div>
-      <div className={clsx('flex gap-1 px-2 py-2', collapsed ? 'flex-col items-center' : 'items-center')} style={{ borderTop: '1px solid rgba(255,255,255,0.06)' }}>
-        <div className={collapsed ? 'w-full' : 'min-w-0 flex-1'}>{settings.map(link)}</div>
-        <button className="side-link w-9 shrink-0 justify-center px-0" onClick={onToggle} aria-label={collapsed ? t('توسيع القائمة', 'Expand menu') : t('طي القائمة', 'Collapse menu')} title={collapsed ? t('توسيع القائمة', 'Expand menu') : t('طي القائمة', 'Collapse menu')}>
-          {collapsed ? <Unfold size={17} /> : <Fold size={17} />}
-        </button>
-      </div>
+  const overlay = current?.related && parent
+  return <ReportPeriodContext.Provider value={areaKey === 'reports' && hasReportPeriod(rootPath)}><div className={clsx('connected-shell', collapsed && 'sidebar-compact')}>
+    <nav className="sidebar connected-sidebar" inert={phase === 'locked' || undefined} aria-label={t('مساحات العمل', 'Workspaces')}>
+      <div className="sidebar-brand"><strong>{nameOf(useSession.getState().info?.company) || 'ManzomaERP'}</strong><Button variant="ghost" icon={collapsed ? PanelLeftOpen : PanelLeftClose} onClick={toggle} aria-label={t('تغيير حجم القائمة', 'Toggle navigation')} /></div>
+      <div className="area-links">{AREAS.filter(a => a.views.some(v => allowedView(v, allowed))).map(a => <button key={a.key} className={clsx('area-link', areaKey === a.key && 'active')}
+        aria-current={areaKey === a.key ? 'page' : undefined} aria-label={t(a.ar, a.en)} title={t(a.ar, a.en)} onClick={() => {
+          const fallback = a.views.find(v => allowedView(v, allowed))!
+          showArea(a.key, fallback.path)
+        }}><a.icon size={20} /><span><strong>{t(a.ar, a.en)}</strong><small>{t(a.hintAr, a.hintEn)}</small></span>
+        {tabs.some(tab => (tab.area ?? areaForPath(tab.path)) === a.key && (tab.dirty || tab.savedDraft)) && <span className="draft-dot" aria-label={t('يوجد عمل غير مكتمل', 'Unfinished work')} />}
+      </button>)}</div>
     </nav>
-  )
+    <div className="connected-main" inert={phase === 'locked' || undefined}>
+      <Topbar onSearch={() => setPaletteOpen(true)} />
+      <header className="area-toolbar">
+        <div className="area-heading"><area.icon size={20} /><h1>{t(area.ar, area.en)}</h1>{current?.parentId && <Button variant="ghost" icon={ArrowLeft} className="workspace-back" onClick={() => close(current.id)}>{t('رجوع', 'Back')}</Button>}</div>
+        {views.length > 1 && <label className="area-view-picker"><span>{t('عرض', 'View')}</span><select className="select" aria-label={t('عرض مساحة العمل', 'Workspace view')} value={selected} onChange={event => showView(areaKey, event.target.value)}>
+          {!selected && <option value="" disabled>{current?.title || t('تفاصيل السجل', 'Record details')}</option>}
+          {views.map(view => <option key={view.path} value={view.path}>{view.group === 'accounting' ? t('المحاسبة · ', 'Accounting · ') : ''}{t(view.ar, view.en)}</option>)}
+        </select></label>}
+      </header>
+      {current?.parentId && <nav className="workspace-breadcrumb" aria-label={t('مسار العمل', 'Breadcrumb')}><span>{t(area.ar, area.en)}</span><span> / </span><button onClick={() => parent && useWorkspace.getState().activate(parent.id)}>{parent?.title || (parent && matchRoute(parent.path)?.route.title(matchRoute(parent.path)!.params)) || t('القائمة', 'List')}</button><span> / </span><strong>{current.title || (current && matchRoute(current.path)?.route.title(matchRoute(current.path)!.params))}</strong></nav>}
+      {areaKey === 'reports' && hasReportPeriod(rootPath) && <div className="report-period-bar"><DateRange value={reportRange} onChange={setReportRange} workspaceToolbar /></div>}
+      <SetupGuideBanner />
+      <main className={clsx('area-content', split && 'with-detail-pane')}>
+        {tabs.map(tab => {
+          const foreground = tab.id === active && !overlay
+          const listPane = split && tab.id === parent?.id
+          const behindOverlay = overlay && tab.id === parent?.id
+          const visible = foreground || listPane || behindOverlay
+          return <div key={tab.id} className={clsx('workspace-screen', foreground && 'foreground', listPane && 'list-pane', behindOverlay && 'foreground')}
+            aria-hidden={!visible || undefined} inert={!visible || Boolean(overlay) ? true : undefined}
+            style={!visible ? { visibility: 'hidden', contentVisibility: 'hidden', pointerEvents: 'none' } : undefined}>
+            {!tab.related && renderScreen(tab, foreground, Boolean(visible))}
+          </div>
+        })}
+      </main>
+      <StatusBar />
+    </div>
+    {overlay && current && <Modal size="xl" title={t('إضافة بدون مغادرة عملك', 'Add without leaving your work')} onClose={() => close(current.id)}>{renderScreen(current, true)}</Modal>}
+    {phase === 'locked' && <LockScreen />}
+    {pending && <Modal title={t('احتفظ بتعديلاتك', 'Keep your changes')} busy={pending.busy} onClose={() => { void resolveGuard('cancel') }} footer={<>
+      <Button onClick={() => { void resolveGuard('cancel') }}>{t('متابعة التعديل', 'Keep editing')}</Button>
+      <Button variant="danger" onClick={() => { void resolveGuard('discard') }}>{t('تجاهل التعديلات', 'Discard')}</Button>
+      <Button variant="primary" loading={pending.busy} onClick={() => { void resolveGuard('save') }}>{t('حفظ مسودة', 'Save draft')}</Button>
+    </>}><p>{t('يوجد عمل لم تحفظه. يمكنك الاحتفاظ بمسودة على هذا الجهاز والعودة إليها لاحقاً، أو متابعة التعديل.', 'You have unfinished work. Save a draft on this device to continue later, or keep editing.')}</p>{pending.error && <ErrorBox error={pending.error} />}</Modal>}
+    {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
+  </div></ReportPeriodContext.Provider>
 }
 
 /** Menu accelerators are CmdOrCtrl, so hints follow the platform. */
@@ -253,6 +130,8 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
   const operations = useApi<any>(can('service.view') ? '/operations/today' : null, undefined, { refetchInterval: 120_000 })
   const agenda = (operations.data?.service?.overdue ?? 0) + (operations.data?.service?.due_week ?? 0)
   const open = useWorkspace((s) => s.open)
+  const allowed = useCan()
+  const quickActions = QUICK_ACTIONS.filter(action => !action.permission || allowed(action.permission))
   return (
     <header className="workspace-topbar flex h-[60px] items-center justify-between gap-3 px-5">
       <button className="input workspace-search flex max-w-[500px] flex-1 items-center gap-2 text-start muted" style={{ cursor: 'text' }} onClick={onSearch}>
@@ -261,25 +140,28 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
         <kbd className="num rounded px-1.5 text-[11px]" style={{ border: '1px solid var(--rule)', background: 'var(--sheet-2)' }}>{modKey}K</kbd>
       </button>
       <div className="flex items-center gap-1">
+        {quickActions.length > 0 && <MenuButton aria-label={t('جديد', 'New')} className="new-action" icon={Plus} variant="primary" items={quickActions.map(action => ({ label: t(action.ar, action.en), icon: action.icon, onSelect: () => open(action.path, { origin: 'global' }) }))}><span>{t('جديد', 'New')}</span></MenuButton>}
         {can('service.view') && (
           <Button variant="ghost" icon={Bell} onClick={() => open('/service/due')} aria-label={agenda > 0 ? t(`مواعيد الصيانة: ${agenda}`, `Maintenance reminders: ${agenda}`) : t('مواعيد الصيانة', 'Maintenance reminders')} title={t('مواعيد الصيانة', 'Maintenance reminders')} className="relative">
             {agenda > 0 && <span className="num absolute -top-0.5 -end-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: 'var(--red)' }}>{agenda}</span>}
           </Button>
         )}
-        <Button variant="ghost" icon={Languages} onClick={() => update({ locale: prefs?.locale === 'ar' ? 'en' : 'ar' })} aria-label={prefs?.locale === 'ar' ? 'English' : 'العربية'} lang={prefs?.locale === 'ar' ? 'en' : 'ar'} title={t('اللغة', 'Language')}>
+        <Button className="language-action" variant="ghost" icon={Languages} onClick={() => update({ locale: prefs?.locale === 'ar' ? 'en' : 'ar' })} aria-label={prefs?.locale === 'ar' ? 'English' : 'العربية'} lang={prefs?.locale === 'ar' ? 'en' : 'ar'} title={t('اللغة', 'Language')}>
           <span className="text-[12px]">{prefs?.locale === 'ar' ? 'EN' : 'ع'}</span>
         </Button>
         {/* Named for what a click does, not for the current state. */}
-        <Button variant="ghost" icon={prefs?.theme === 'dark' ? Sun : Moon} onClick={() => update({ theme: prefs?.theme === 'dark' ? 'light' : 'dark' })} aria-label={prefs?.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode')} title={prefs?.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode')} />
+        <Button className="theme-action" variant="ghost" icon={prefs?.theme === 'dark' ? Sun : Moon} onClick={() => update({ theme: prefs?.theme === 'dark' ? 'light' : 'dark' })} aria-label={prefs?.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode')} title={prefs?.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode')} />
         <MenuButton
           variant="ghost"
+          aria-label={t('حسابي', 'My account')}
           header={<div className="px-2.5 pt-1.5 pb-2 text-[12px] muted">{user?.username} · {user?.roles.join(t('، ', ', '))}</div>}
           items={[
             { label: t('ملفي الشخصي', 'My profile'), icon: UserRound, onSelect: () => open('/settings/profile') },
+            { label: prefs?.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode'), icon: prefs?.theme === 'dark' ? Sun : Moon, onSelect: () => { void update({ theme: prefs?.theme === 'dark' ? 'light' : 'dark' }) } },
             { label: t('قفل الشاشة', 'Lock screen'), icon: Lock, hint: `${modKey}L`, onSelect: () => useSession.getState().lock() },
-            { label: t('تبديل الشركة', 'Switch company'), icon: Building2, onSelect: () => void useSession.getState().close() },
+            { label: t('تبديل الشركة', 'Switch company'), icon: Building2, onSelect: () => useWorkspace.getState().requestLeave(() => { void useSession.getState().close() }) },
             null,
-            { label: t('تسجيل الخروج', 'Sign out'), icon: LogOut, danger: true, onSelect: () => void useSession.getState().logout() },
+            { label: t('تسجيل الخروج', 'Sign out'), icon: LogOut, danger: true, onSelect: () => useWorkspace.getState().requestLeave(() => { void useSession.getState().logout() }) },
           ]}
         >
           <span className="grid h-7 w-7 place-items-center rounded-full text-[12px] font-bold" style={{ background: 'var(--ledger-soft)', color: 'var(--ledger)' }}>{user?.name.slice(0, 1)}</span>

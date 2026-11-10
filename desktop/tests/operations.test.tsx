@@ -29,7 +29,7 @@ beforeEach(() => {
 
 describe('Daily water-filter workspace', () => {
   it('places all modules in the normal menu with no Advanced entry', () => {
-    expect(MENU.map((group) => group.key)).toEqual(['home', 'customers', 'service', 'inventory', 'sales', 'purchases', 'crm', 'treasury', 'finance', 'system'])
+    expect(MENU.map((group) => group.key)).toEqual(['today', 'customers', 'sales', 'inventory', 'purchasing', 'service', 'money', 'reports', 'settings'])
     const paths = [...MENU.flatMap((group) => group.items), ...QUICK_ACTIONS].map((item) => item.path)
     for (const path of ['/crm/pipeline', '/finance/journals', '/forms/studio', '/service/profiles', '/service/reports', '/reports/overview']) expect(paths).toContain(path)
     expect(paths).not.toContain('/advanced')

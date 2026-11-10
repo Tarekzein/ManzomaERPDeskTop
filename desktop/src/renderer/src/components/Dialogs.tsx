@@ -9,11 +9,11 @@ const modalStack: HTMLElement[] = []
 const visibleElement = (element: HTMLElement) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden'
 const tabbable = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLElement>('button, a[href], input:not([type="hidden"]), select, textarea, [tabindex]')].filter((element) => element.tabIndex >= 0 && !element.matches(':disabled, [inert], [aria-disabled="true"]') && visibleElement(element))
 
-export function Modal({ title, onClose, children, footer, size = 'md', busy = false }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: 'md' | 'wide' | 'xl'; busy?: boolean }) {
+export function Modal({ title, onClose, children, footer, size = 'md', busy = false, dismissible = true }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: 'md' | 'wide' | 'xl'; busy?: boolean; dismissible?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
   const titleId = useId()
-  const current = useRef({ onClose, busy })
-  current.current = { onClose, busy }
+  const current = useRef({ onClose, busy, dismissible })
+  current.current = { onClose, busy, dismissible }
   useEffect(() => {
     const dialog = ref.current!
     const previous = document.activeElement as HTMLElement | null
@@ -28,7 +28,7 @@ export function Modal({ title, onClose, children, footer, size = 'md', busy = fa
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        if (!current.current.busy) current.current.onClose()
+        if (!current.current.busy && current.current.dismissible) current.current.onClose()
       }
       if (event.key === 'Tab') {
         const items = tabbable(dialog)
@@ -49,11 +49,11 @@ export function Modal({ title, onClose, children, footer, size = 'md', busy = fa
     }
   }, [])
   return (
-    <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+    <div className="overlay" onMouseDown={(event) => event.target === event.currentTarget && !busy && dismissible && onClose()}>
       <div ref={ref} className={clsx('dialog', size === 'wide' && 'dialog-wide', size === 'xl' && 'dialog-xl')} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-busy={busy || undefined} tabIndex={-1}>
         <div className="dialog-head">
           <h2 id={titleId}>{title}</h2>
-          <Button variant="ghost" size="sm" icon={X} disabled={busy} onClick={onClose} aria-label={tr('إغلاق', 'Close')} />
+          {dismissible && <Button variant="ghost" size="sm" icon={X} disabled={busy} onClick={onClose} aria-label={tr('إغلاق', 'Close')} />}
         </div>
         <div className="dialog-body">{children}</div>
         {footer && <div className="dialog-foot">{footer}</div>}

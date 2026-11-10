@@ -1,3 +1,7 @@
+import { useContext } from 'react'
+import { TabContext } from '@/workspace/TabContext'
+import { useWorkspace } from '@/store/workspace'
+import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
 import { AutomationStatus } from '@/features/service/AutomationStatus'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
@@ -12,21 +16,26 @@ import { Button, Check, ErrorBox, Field, Input, NumberInput, Segmented, Select, 
 
 export function CompanySettings({ section, onSaved }: { section: string; onSaved?: () => Promise<void> }) {
   const t = useT()
+  const tab = useContext(TabContext)
   const { data, isLoading, error, refetch } = useApi<any>('/settings')
   const custom = useDynamicFields('company-settings', data?.custom_meta)
   const lookups = useSession((s) => s.lookups)
   const [values, setValues] = useState<Record<string, any>>({})
   const [busy, setBusy] = useState(false)
-  useEffect(() => { if (data?.data) setValues(data.data) }, [data])
+  useEffect(() => { if (data?.data && !useWorkspace.getState().tabs.find(frame => frame.id === tab?.tabId)?.dirty) setValues(data.data) }, [data])
+  const changeValues: typeof setValues = next => { setValues(next); if (tab) useWorkspace.getState().setDirty(tab.tabId, true) }
+  const recovery = useRecoverableDraft(`settings:${section}`, { values, custom: custom.values }, draft => { changeValues(draft.values); custom.setValues(draft.custom) }, Boolean(tab && data?.data))
   if (isLoading) return <Spinner />
   if (error) return <ErrorBox error={error} />
   const v = (k: string) => values[k] ?? ''
-  const set = (k: string, value: any) => setValues((x) => ({ ...x, [k]: value }))
+  const set = (k: string, value: any) => changeValues((x) => ({ ...x, [k]: value }))
   const save = async (keys: string[]) => {
     setBusy(true)
     try {
       const result = await api.put('/settings', { ...custom.payload(), values: Object.fromEntries(keys.map((k) => [k, values[k] === '' ? null : values[k]])) })
       custom.acceptSaved(result.custom_meta)
+      if (tab) useWorkspace.getState().setDirty(tab.tabId, false)
+      await recovery.clear()
       await useSession.getState().refreshLookups()
       void refetch()
       toast.success(t('تم حفظ الإعدادات', 'Settings saved'))
@@ -38,7 +47,7 @@ export function CompanySettings({ section, onSaved }: { section: string; onSaved
       setBusy(false)
     }
   }
-  const footer = (keys: string[]) => <div className="flex justify-end px-4 pb-4"><Button variant="primary" icon={Save} loading={busy} onClick={() => save(keys)}>{onSaved ? t('حفظ ومتابعة', 'Save and continue') : t('حفظ', 'Save')}</Button></div>
+  const footer = (keys: string[]) => <div className="flex justify-end px-4 pb-4">{recovery.banner}<Button variant="primary" icon={Save} loading={busy} onClick={() => save(keys)}>{onSaved ? t('حفظ ومتابعة', 'Save and continue') : t('حفظ', 'Save')}</Button></div>
 
   if (section === 'maintenance') {
     const keys = ['maintenance.reminder_days', 'maintenance.overdue_days', 'maintenance.owner_id', 'inventory.alert_owner_id']
@@ -59,7 +68,7 @@ export function CompanySettings({ section, onSaved }: { section: string; onSaved
     return (
       <Sheet>
         <div className="grid gap-3 p-4">
-          {custom.renderRecord(values, setValues, DOMAIN_FORM_WIDGETS, busy, ['core.company.name', 'core.company.name_en', 'core.company.phone', 'core.company.email', 'core.company.address'])}
+          {custom.renderRecord(values, changeValues, DOMAIN_FORM_WIDGETS, busy, ['core.company.name', 'core.company.name_en', 'core.company.phone', 'core.company.email', 'core.company.address'])}
           <Field label={t('العملة', 'Currency')} hint={t('تُحدد عند إنشاء الشركة', 'Set when the company is created')} className="max-w-sm"><Input value={v('company.currency')} disabled dir="ltr" /></Field>
           <Field label={t('الشعار', 'Logo')} hint={t('يظهر في الفواتير والتقارير. PNG أو JPG حتى 400 كيلوبايت.', 'Shown on invoices and reports. PNG or JPG up to 400 KB.')} className="col-span-full">
             <div className="flex items-center gap-3">

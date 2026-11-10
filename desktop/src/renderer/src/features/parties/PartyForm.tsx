@@ -4,6 +4,7 @@ import { navigate } from '@/store/workspace'
 import { ApiError } from '@/lib/api'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
+import { useModalDraft } from '@/features/forms/useModalDraft'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { api } from '@/lib/api'
@@ -57,6 +58,9 @@ export function PartyForm({ party, role, onClose, onSaved }: { party?: any; role
   const relatedReady = !wantsProduct || (existingEntry ? Boolean(unitFields.schema.data && (!hasAddress || addressFields.schema.data)) : Boolean(invoiceFields.schema.data))
   const [error, setError] = useState<unknown>(null)
   const [busy, setBusy] = useState(false)
+  const draft = useModalDraft(`party:${role ?? 'any'}:${party?.id ?? 'new'}`, { form, includeProduct, entry, custom: custom.values, unit: unitFields.values, address: addressFields.values, invoice: invoiceFields.values }, value => {
+    setForm(value.form); setIncludeProduct(value.includeProduct); setEntry(value.entry); custom.setValues(value.custom); unitFields.setValues(value.unit); addressFields.setValues(value.address); invoiceFields.setValues(value.invoice)
+  }, onClose)
 
   const save = async () => {
     setBusy(true)
@@ -66,6 +70,7 @@ export function PartyForm({ party, role, onClose, onSaved }: { party?: any; role
       const body = { ...form, ...(productEntry ? { product_entry: productEntry } : {}), ...custom.payload(), code: form.code || null, credit_limit: form.credit_limit == null ? null : toNumber(form.credit_limit), opening_balance: party ? undefined : form.opening_balance || null }
       const r = party ? await api.put(`/parties/${party.id}`, body) : await api.post('/parties', body)
       invalidate('/parties', '/customer-units', '/maintenance', '/documents', '/reports')
+      await draft.complete()
       toast.success(t('تم الحفظ', 'Saved'))
       onSaved?.(r.data)
       onClose()
@@ -83,19 +88,22 @@ export function PartyForm({ party, role, onClose, onSaved }: { party?: any; role
   }
 
   return (
-    <Modal
+    <><Modal
       title={party ? t('تعديل ', 'Edit ') + party.name : form.is_supplier && !form.is_customer ? t('مورد جديد', 'New supplier') : t('عميل جديد', 'New customer')}
-      onClose={onClose}
+      onClose={draft.close}
       busy={busy}
       size="wide"
-      footer={<><Button disabled={busy} onClick={onClose}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length || !relatedReady} onClick={save}>{wantsProduct ? existingEntry ? t('حفظ العميل والفلتر', 'Save customer and filter') : t('حفظ وفتح الفاتورة', 'Save and open invoice') : t('حفظ', 'Save')}</Button></>}
+      footer={<><Button disabled={busy} onClick={draft.close}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length || !relatedReady} onClick={save}>{wantsProduct ? existingEntry ? t('حفظ العميل والفلتر', 'Save customer and filter') : t('حفظ وفتح الفاتورة', 'Save and open invoice') : t('حفظ', 'Save')}</Button></>}
     >
+      <div onChangeCapture={draft.mark}>
+      {draft.banner}
       {error ? <ErrorBox error={error} /> : null}
-      {custom.renderRecord(form, setForm, DOMAIN_FORM_WIDGETS, false, ['core.name', 'core.mobile', 'core.phone', 'core.city', 'core.address', 'core.notes'])}
+      {custom.renderRecord(form, value => { setForm(value); draft.mark() }, DOMAIN_FORM_WIDGETS, false, ['core.name', 'core.mobile', 'core.phone', 'core.city', 'core.address', 'core.notes'])}
       {!party && form.is_customer && (existingAllowed || saleAllowed) && <Sheet title={t('المنتج المرتبط بالعميل', 'Customer’s product')} bodyClassName="grid gap-3 p-3">
         <Check label={t('تسجيل منتج مع العميل (اختياري)', 'Record a product with this customer (optional)')} checked={includeProduct} onChange={setIncludeProduct} />
-        {wantsProduct && <CustomerProductEntry value={entry} onChange={setEntry} existingAllowed={existingAllowed} saleAllowed={saleAllowed} errors={error instanceof ApiError ? error.errors : {}} customFields={existingEntry ? <>{unitFields.render()}{hasAddress && addressFields.render()}</> : invoiceFields.render()} />}
+        {wantsProduct && <CustomerProductEntry value={entry} onChange={value => { setEntry(value); draft.mark() }} existingAllowed={existingAllowed} saleAllowed={saleAllowed} errors={error instanceof ApiError ? error.errors : {}} customFields={existingEntry ? <>{unitFields.render()}{hasAddress && addressFields.render()}</> : invoiceFields.render()} />}
       </Sheet>}
-    </Modal>
+      </div>
+    </Modal>{draft.guard}</>
   )
 }

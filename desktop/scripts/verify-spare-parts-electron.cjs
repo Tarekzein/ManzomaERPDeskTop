@@ -19,7 +19,12 @@ async function waitFor(code) {
 async function check(name, code) { assert.equal(await js(code), true, name); checks.push(name) }
 async function screenshot(name) {
   await js('document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))')
-  await writeFile(join(output, name + '.png'), (await window.webContents.capturePage()).toPNG())
+  let capture
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { capture = await window.webContents.capturePage(); break }
+    catch (error) { if (attempt === 2) throw error; await new Promise(resolve => setTimeout(resolve, 200)) }
+  }
+  await writeFile(join(output, name + '.png'), capture.toPNG())
 }
 async function fill(label, value) {
   await waitFor(`[...document.querySelectorAll('label.field')].some(l => l.querySelector('span')?.textContent.startsWith(${JSON.stringify(label)}))`)
@@ -31,7 +36,7 @@ async function click(text, scope = 'document') {
 async function open(path) { await js(`window.sparePartsReview.navigate(${JSON.stringify(path)})`); await js('new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))'); await waitFor('!document.querySelector(".spinner") && document.querySelector("input")'); }
 app.whenReady().then(async () => {
   try {
-    window = new BrowserWindow({ width: 1280, height: 1000, show: false, webPreferences: { offscreen: true, contextIsolation: true, sandbox: true } })
+    window = new BrowserWindow({ width: 1280, height: 1000, show: false, webPreferences: { offscreen: true, contextIsolation: true, sandbox: true, backgroundThrottling: false } })
     window.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message) })
     window.webContents.on('render-process-gone', (_event, details) => errors.push(JSON.stringify(details)))
     await window.loadFile(join(output, 'dist/index.html'))
@@ -76,11 +81,11 @@ app.whenReady().then(async () => {
     await waitFor(`document.body.innerText.includes('Spare parts required when invoiced') && document.querySelector('section[aria-label="Automatic spare parts"] tbody tr')`)
     await check('The invoice preview multiplies the recipe by sold quantity', `document.querySelector('section[aria-label="Automatic spare parts"] tbody tr td:nth-child(3)').textContent.includes('10')`)
     await screenshot('en-invoice-parts-preview')
-    await click('Post')
+    await click('Complete sale')
     await waitFor('document.querySelector("[role=dialog]")')
     await click('On credit', 'document.querySelector("[role=dialog]")')
     await js(`document.querySelector('[role=dialog] input[type=checkbox]').click()`)
-    await click('Confirm posting', 'document.querySelector("[role=dialog]")')
+    await click('Complete sale', 'document.querySelector("[role=dialog]")')
     await waitFor('!document.querySelector("[role=dialog]") && document.body.innerText.includes("Consumed spare parts")')
     await js(`window.invoice = (await window.sparePartsReview.api.get('/documents/sales_invoice/'+window.invoice.id)).data`)
     await check('Posting through the invoice UI deducts 2 products and 10 screws', `Promise.all([window.sparePartsReview.api.get('/products/'+window.parentItem.id),window.sparePartsReview.api.get('/products/'+window.part.id)]).then(([a,b])=>Number(a.data.on_hand)===8 && Number(b.data.on_hand)===90 && Number(window.invoice.cost_total)===80)`)
@@ -101,8 +106,8 @@ app.whenReady().then(async () => {
     await waitFor(`document.querySelector('.dynamic-form input[type="date"]')`)
     await js(`(() => {const input=document.querySelector('table input[inputmode=decimal]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'1');input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
     await waitFor(`document.querySelector('section[aria-label="Automatic spare parts"] tbody tr td:nth-child(3)').textContent.includes('5')`)
-    await click('Post'); await waitFor('document.querySelector("[role=dialog]")')
-    await click('Confirm posting', 'document.querySelector("[role=dialog]")')
+    await click('Confirm return'); await waitFor('document.querySelector("[role=dialog]")')
+    await click('Confirm', 'document.querySelector("[role=dialog]")')
     await waitFor('!document.querySelector("[role=dialog]") && document.body.innerText.includes("Restored spare parts")')
     await check('A partial return restores 1 product and 5 screws after disabling the recipe', `Promise.all([window.sparePartsReview.api.get('/products/'+window.parentItem.id),window.sparePartsReview.api.get('/products/'+window.part.id)]).then(([a,b])=>Number(a.data.on_hand)===9 && Number(b.data.on_hand)===95)`)
     await screenshot('en-partial-return')

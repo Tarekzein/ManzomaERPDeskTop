@@ -71,6 +71,54 @@ class LicenseService
         });
     }
 
+    public function changeStatus(License $license, string $status): void
+    {
+        Validator::make(['status' => $status], ['status' => 'required|in:active,suspended,revoked'])->validate();
+        DB::connection('control')->transaction(function () use ($license, $status) {
+            $license = License::whereKey($license->id)->lockForUpdate()->firstOrFail();
+            $before = $license->status;
+            $license->update(['status' => $status, 'revision' => $license->revision + 1]);
+            $this->audit($license->id, 'license.status_changed', ['previous_status' => $before, 'status' => $status]);
+        });
+    }
+
+    public function renew(License $license, string $expiresAt): void
+    {
+        Validator::make(['expires_at' => $expiresAt], ['expires_at' => 'required|date|after:now'])->validate();
+        DB::connection('control')->transaction(function () use ($license, $expiresAt) {
+            $license = License::whereKey($license->id)->lockForUpdate()->firstOrFail();
+            $expiry = Carbon::parse($expiresAt);
+            if ($expiry->lte($license->expires_at)) {
+                throw ValidationException::withMessages(['expires_at' => __('control.renew_later')]);
+            }
+            $before = $license->expires_at->toIso8601String();
+            $license->update(['expires_at' => $expiry, 'revision' => $license->revision + 1]);
+            $this->audit($license->id, 'license.renewed', ['previous_expiry' => $before, 'expires_at' => $expiry->toIso8601String()]);
+        });
+    }
+
+    public function rotateActivationKey(License $license): void
+    {
+        DB::connection('control')->transaction(function () use ($license) {
+            $license = License::whereKey($license->id)->lockForUpdate()->firstOrFail();
+            $secret = bin2hex(random_bytes(32));
+            $license->update(['activation_secret' => $secret, 'activation_hash' => hash('sha256', $secret), 'revision' => $license->revision + 1]);
+            $this->audit($license->id, 'activation.rotated');
+        });
+    }
+
+    public function renameDevice(LicensedDevice $device, string $name): void
+    {
+        $data = Validator::make(['name' => $name], ['name' => 'required|string|max:120'])->validate();
+        DB::connection('control')->transaction(function () use ($device, $data) {
+            License::whereKey($device->license_id)->lockForUpdate()->firstOrFail();
+            $device = LicensedDevice::whereKey($device->id)->lockForUpdate()->firstOrFail();
+            $before = $device->name;
+            $device->update($data);
+            $this->audit($device->license_id, 'device.renamed', ['device_id' => $device->id, 'previous_name' => $before, 'name' => $device->name]);
+        });
+    }
+
     private function occupiedDevices(License $license): int
     {
         return $license->devices()->where(fn ($q) => $q->where('status', 'active')->orWhere('offline_reserved_until', '>', now()))->count();
@@ -108,8 +156,11 @@ class LicenseService
         }
 
         // Re-read mode, settings and allocations under the same lock used by all capacity changes.
-        return DB::connection('control')->transaction(function () use ($license, $request, $ip) {
+        return DB::connection('control')->transaction(function () use ($license, $request, $ip, $secret) {
             $license = License::whereKey($license->id)->lockForUpdate()->firstOrFail();
+            if (! hash_equals($license->activation_hash, hash('sha256', $secret))) {
+                $this->fail('Invalid activation key.');
+            }
 
             return $this->allocate($license, $request, 0, $license->mode !== 'online', $ip, true);
         }, 3);
@@ -130,7 +181,8 @@ class LicenseService
                 $this->fail('The device limit has been reached.');
             }
             $device ??= new LicensedDevice(['id' => $data['device_id'], 'license_id' => $license->id, 'public_key' => $data['public_key'], 'machine_hash' => $data['machine_hash']]);
-            $device->fill(collect($data)->only(['name', 'platform', 'app_version'])->all());
+            // Preserve administrator labels when the desktop sends its hostname again.
+            $device->fill(collect($data)->only($device->exists ? ['platform', 'app_version'] : ['name', 'platform', 'app_version'])->all());
             if ($ip) {
                 $device->fill(['last_ip' => $ip, 'last_seen_at' => now()]);
             }
@@ -143,7 +195,9 @@ class LicenseService
                     $this->addOffline($license, $device, $company['id'], $company['name'], true);
                 }
                 // Activation registers a device only. Creating/joining its single company is separate.
-                if ($activation) { $extraSlots = 0; }
+                if ($activation) {
+                    $extraSlots = 0;
+                }
                 for ($i = 0; $i < $extraSlots; $i++) {
                     $this->addOffline($license, $device, (string) Str::uuid(), 'Offline company slot');
                 }
@@ -281,13 +335,14 @@ class LicenseService
     public function releaseCompany(LicensedCompany $company): void
     {
         DB::connection('control')->transaction(function () use ($company) {
-            License::whereKey($company->license_id)->lockForUpdate()->firstOrFail();
+            $license = License::whereKey($company->license_id)->lockForUpdate()->firstOrFail();
             $company = LicensedCompany::whereKey($company->id)->lockForUpdate()->firstOrFail();
             if ($company->mode === 'offline' && $company->reserved_until?->isFuture()) {
                 $this->fail('Offline slots cannot be released before their last signed expiry.');
             }
             $this->audit($company->license_id, 'company.released', ['mode' => $company->mode, 'company_key' => $company->company_key, 'name' => $company->name]);
             $company->delete();
+            $license->increment('revision');
         });
     }
 

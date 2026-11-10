@@ -1,4 +1,7 @@
 import { useDynamicFields } from '@/features/forms/DynamicForm'
+import { useModalDraft } from '@/features/forms/useModalDraft'
+import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
+import { useTab } from '@/workspace/TabContext'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Archive, CalendarRange, Download, FolderOpen, Lock, Plus, RotateCcw, Save, Trash2 } from 'lucide-react'
@@ -8,7 +11,7 @@ import { date, datetime, money, round2, startOfYear, today, toNumber } from '@/l
 import { isDesktop, platform } from '@/lib/platform'
 import { useT } from '@/store/prefs'
 import { can, useSession } from '@/store/session'
-import { navigate } from '@/store/workspace'
+import { navigate, useWorkspace } from '@/store/workspace'
 import { DateRange } from '@/components/DateRange'
 import { DataTable, Pager } from '@/components/DataTable'
 import { AccountPicker, UserSelect } from '@/components/Pickers'
@@ -19,23 +22,26 @@ import { StatusPill } from '@/components/Status'
 // ─── Fiscal years and lock date ────────────────────────────────────────
 export function FiscalSection() {
   const t = useT()
+  const tab = useTab()
   const { data, isLoading, error, refetch } = useApi<any>('/fiscal-years')
   const [lock, setLock] = useState<string>('')
   const [adding, setAdding] = useState(false)
-  useEffect(() => setLock(data?.lock_date ?? ''), [data?.lock_date])
+  useEffect(() => { if (!useWorkspace.getState().tabs.find(frame => frame.id === tab.tabId)?.dirty) setLock(data?.lock_date ?? '') }, [data?.lock_date])
+  const recovery = useRecoverableDraft('fiscal-lock', { lock }, draft => { setLock(draft.lock); tab.setDirty(true) }, can('fiscal.manage'))
   if (isLoading) return <Spinner />
   if (error) return <ErrorBox error={error} />
   const manage = can('fiscal.manage')
   return (
     <div className="grid gap-4">
+      {recovery.banner}
       <Sheet title={<span className="inline-flex items-center gap-2"><Lock size={15} />{t('تاريخ الإقفال', 'Lock date')}</span>}>
         <div className="flex flex-wrap items-end gap-3 p-4">
           <p className="muted m-0 basis-full text-[13px]">{t('لا يمكن تسجيل أو تعديل أي حركة بتاريخ يساوي أو يسبق هذا التاريخ. استخدمه بعد مراجعة كل شهر وإقرار الضريبة.', 'Nothing can be recorded or changed on or before this date. Set it after each month is reviewed and the VAT return is filed.')}</p>
-          <Field label={t('مقفل حتى', 'Locked through')}><Input type="date" value={lock} disabled={!manage} onChange={(e) => setLock(e.target.value)} /></Field>
+          <Field label={t('مقفل حتى', 'Locked through')}><Input type="date" value={lock} disabled={!manage} onChange={e => { setLock(e.target.value); tab.setDirty(true) }} /></Field>
           {manage && <Button icon={Save} onClick={async () => {
-            try { await api.put('/fiscal/lock-date', { lock_date: lock || null }); toast.success(t('تم الحفظ', 'Saved')); void refetch(); void useSession.getState().refreshLookups() } catch (e: any) { toast.error(e.message) }
+            try { await api.put('/fiscal/lock-date', { lock_date: lock || null }); await recovery.clear(); tab.setDirty(false); toast.success(t('تم الحفظ', 'Saved')); void refetch(); void useSession.getState().refreshLookups() } catch (e: any) { toast.error(e.message) }
           }}>{t('حفظ', 'Save')}</Button>}
-          {manage && lock && <Button variant="ghost" onClick={() => setLock('')}>{t('إلغاء الإقفال', 'Clear')}</Button>}
+          {manage && lock && <Button variant="ghost" onClick={() => { setLock(''); tab.setDirty(true) }}>{t('إلغاء الإقفال', 'Clear')}</Button>}
         </div>
       </Sheet>
       <Sheet title={<span className="inline-flex items-center gap-2"><CalendarRange size={15} />{t('السنوات المالية', 'Fiscal years')}</span>} actions={manage && <Button size="sm" variant="primary" icon={Plus} onClick={() => setAdding(true)}>{t('سنة جديدة', 'New year')}</Button>}>
@@ -69,38 +75,45 @@ function NewYear({ onClose, onSaved }: { onClose: () => void; onSaved: () => voi
   const y = new Date().getFullYear()
   const [busy, setBusy] = useState(false)
   const [form, setForm] = useState<Record<string, unknown>>({ name: String(y), start_date: `${y}-01-01`, end_date: `${y}-12-31` })
+  const draft = useModalDraft('fiscal-year:new', { form, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   return (
-    <Modal title={t('سنة مالية جديدة', 'New fiscal year')} onClose={() => { if (!busy) onClose() }} footer={<><Button disabled={busy} onClick={onClose}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} onClick={async () => {
+    <><Modal busy={busy} title={t('سنة مالية جديدة', 'New fiscal year')} onClose={draft.close} footer={<><Button disabled={busy} onClick={draft.close}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} onClick={async () => {
       setBusy(true)
-      try { await api.post('/fiscal-years', { ...form, ...custom.payload() }); onSaved() } catch (e: any) { custom.capture(e); toast.error(e.message) } finally { setBusy(false) }
+      try { await api.post('/fiscal-years', { ...form, ...custom.payload() }); await draft.complete(); onSaved() } catch (e: any) { custom.capture(e); toast.error(e.message) } finally { setBusy(false) }
     }}>{t('حفظ', 'Save')}</Button></>}>
-      {custom.renderRecord(form, setForm, undefined, busy)}
-    </Modal>
+      <div onChangeCapture={draft.mark}>{draft.banner}{custom.renderRecord(form, value => { setForm(value); draft.mark() }, undefined, busy)}</div>
+    </Modal>{draft.guard}</>
   )
 }
 
 // ─── Opening balances ──────────────────────────────────────────────────
 export function OpeningSection() {
   const t = useT()
+  const tab = useTab()
   const { data } = useApi<any>('/accounts')
   const accounts: any[] = data?.data ?? []
   const [day, setDay] = useState(startOfYear())
   const [lines, setLines] = useState<{ key: number; account_id: number | null; debit: number; credit: number }[]>([{ key: 1, account_id: null, debit: 0, credit: 0 }])
   const [busy, setBusy] = useState(false)
+  const recovery = useRecoverableDraft('account-opening', { day, lines }, draft => { setDay(draft.day); setLines(draft.lines); tab.setDirty(true) })
   const totals = useMemo(() => ({ debit: round2(lines.reduce((s, l) => s + toNumber(l.debit), 0)), credit: round2(lines.reduce((s, l) => s + toNumber(l.credit), 0)) }), [lines])
   const control = new Set(accounts.filter((a) => ['ar', 'ap', 'inventory'].includes(a.system_key) || ['cash_group', 'bank_group'].includes(a.system_key)).map((a) => a.id))
-  const upd = (key: number, p: any) => setLines((ls) => {
+  const upd = (key: number, p: any) => {
+    tab.setDirty(true)
+    setLines(ls => {
     const next = ls.map((l) => (l.key === key ? { ...l, ...p } : l))
     return next[next.length - 1].account_id ? [...next, { key: Date.now(), account_id: null, debit: 0, credit: 0 }] : next
-  })
+    })
+  }
   return (
     <div className="grid gap-4">
+      {recovery.banner}
       <Sheet title={t('من أين تبدأ؟', 'Where to start')} bodyClassName="grid gap-2 p-4 text-[13px]">
         <div>1. {t('أرصدة العملاء والموردين: من شاشة كل عميل/مورد ← "رصيد افتتاحي" (يسجل على حسابه مباشرة).', 'Customer and supplier balances: on each customer or supplier → "Opening balance" (posts to their account).')}</div>
         <div>2. {t('بضاعة أول المدة:', 'Opening stock:')} <button className="link" onClick={() => navigate('/inventory/docs/opening/new')}>{t('مستند بضاعة أول المدة', 'an opening stock document')}</button> {t('بالكميات والتكلفة لكل مخزن.', 'with quantities and cost per warehouse.')}</div>
         <div>3. {t('أرصدة الخزائن والبنوك والأصول ورأس المال: في الجدول بالأسفل. الفرق يُرحّل تلقائياً لحساب "أرصدة افتتاحية".', 'Cash, bank, assets and capital: in the table below. Any difference goes to the "Opening balances" equity account.')}</div>
       </Sheet>
-      <Sheet title={t('أرصدة افتتاحية للحسابات', 'Account opening balances')} actions={<Field label={t('بتاريخ', 'As of')}><Input type="date" value={day} onChange={(e) => setDay(e.target.value)} /></Field>}>
+      <Sheet title={t('أرصدة افتتاحية للحسابات', 'Account opening balances')} actions={<Field label={t('بتاريخ', 'As of')}><Input type="date" value={day} onChange={e => { setDay(e.target.value); tab.setDirty(true) }} /></Field>}>
         <table className="ledger grid-lines">
           <thead><tr><th>{t('الحساب', 'Account')}</th><th className="amount" style={{ width: 150 }}>{t('مدين', 'Debit')}</th><th className="amount" style={{ width: 150 }}>{t('دائن', 'Credit')}</th><th style={{ width: 36 }} /></tr></thead>
           <tbody>{lines.map((l) => (
@@ -108,7 +121,7 @@ export function OpeningSection() {
               <td><AccountPicker small accounts={accounts} value={l.account_id} filter={(a) => !['ar', 'ap', 'inventory'].includes(a.system_key) && (a.type === 'asset' || a.type === 'liability' || a.type === 'equity') && !control.has(a.id)} onChange={(id) => upd(l.key, { account_id: id })} /></td>
               <td><NumberInput small value={l.debit || ''} onChange={(v) => upd(l.key, { debit: v, credit: v ? 0 : l.credit })} /></td>
               <td><NumberInput small value={l.credit || ''} onChange={(v) => upd(l.key, { credit: v, debit: v ? 0 : l.debit })} /></td>
-              <td>{l.account_id && <button className="btn btn-ghost btn-sm btn-icon" onClick={() => setLines(lines.filter((x) => x.key !== l.key))} aria-label={t('حذف', 'Remove')}><Trash2 size={13} /></button>}</td>
+              <td>{l.account_id && <button className="btn btn-ghost btn-sm btn-icon" onClick={() => { setLines(lines.filter(x => x.key !== l.key)); tab.setDirty(true) }} aria-label={t('حذف', 'Remove')}><Trash2 size={13} /></button>}</td>
             </tr>
           ))}</tbody>
           <tfoot><tr className="total-row"><td>{t('الإجمالي', 'Total')} {totals.debit !== totals.credit && <span className="muted ms-2 text-[12px] font-normal">{t('الفرق إلى أرصدة افتتاحية', 'Difference to opening equity')}: {money(Math.abs(totals.debit - totals.credit))}</span>}</td><td className="amount"><Money value={totals.debit} /></td><td className="amount"><Money value={totals.credit} /></td><td /></tr></tfoot>
@@ -120,6 +133,7 @@ export function OpeningSection() {
             try {
               const r = await api.post('/fiscal/opening-balances', { date: day, lines: lines.filter((l) => l.account_id && (l.debit || l.credit)).map(({ account_id, debit, credit }) => ({ account_id, debit, credit })) })
               invalidate('/accounts', '/journals', '/reports', '/cash-accounts')
+              await recovery.clear(); tab.setDirty(false)
               toast.success(t('تم ترحيل القيد الافتتاحي', 'Opening entry posted'))
               setLines([{ key: 1, account_id: null, debit: 0, credit: 0 }])
               if (r.data?.id) navigate(`/finance/journals/${r.data.id}`)

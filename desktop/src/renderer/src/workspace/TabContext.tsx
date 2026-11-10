@@ -8,6 +8,7 @@ interface TabCtx {
   params: Params
   query: URLSearchParams
   active: boolean
+  visible?: boolean
 }
 
 export const TabContext = createContext<TabCtx | null>(null)
@@ -18,6 +19,7 @@ export function useTab() {
   const ws = useWorkspace.getState()
   return {
     ...ctx,
+    area: ws.tabs.find(tab => tab.id === ctx.tabId)?.area,
     replace: (path: string) => ws.replace(ctx.tabId, path),
     close: () => ws.close(ctx.tabId),
     setDirty: (dirty: boolean) => ws.setDirty(ctx.tabId, dirty),

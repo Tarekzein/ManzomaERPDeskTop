@@ -1,5 +1,10 @@
 import { SearchSelect, type Option } from './SearchSelect'
-import { Select } from './ui'
+import { lazy, Suspense, useState } from 'react'
+import { Plus } from 'lucide-react'
+import { Select, Spinner } from './ui'
+import { can } from '@/store/session'
+import { openRelated } from '@/store/workspace'
+const RelatedPartyForm = lazy(() => import('@/features/parties/PartyForm').then(module => ({ default: module.PartyForm })))
 import { useSession } from '@/store/session'
 import { nameOf, useT } from '@/store/prefs'
 import { money, qty } from '@/lib/format'
@@ -10,8 +15,9 @@ export function partyOption(p: any): Option {
 
 export function PartyPicker({ value, onChange, role, initialLabel, autoFocus, disabled, placeholder }: { value: any; onChange: (id: number | null, party: any) => void; role?: 'customer' | 'supplier'; initialLabel?: string; autoFocus?: boolean; disabled?: boolean; placeholder?: string }) {
   const t = useT()
+  const [creating, setCreating] = useState(false)
   return (
-    <SearchSelect
+    <div className="picker-with-create"><SearchSelect
       value={value}
       onChange={(id, o) => onChange(id, o?.data ?? null)}
       fetchPath="/parties"
@@ -22,6 +28,11 @@ export function PartyPicker({ value, onChange, role, initialLabel, autoFocus, di
       disabled={disabled}
       placeholder={placeholder ?? (role === 'supplier' ? t('اختر المورد', 'Choose supplier') : role === 'customer' ? t('اختر العميل', 'Choose customer') : t('اختر العميل/المورد', 'Choose customer or supplier'))}
     />
+    {!disabled && can(role === 'supplier' ? 'suppliers.manage' : 'customers.manage') && <button type="button" className="picker-create" onClick={event => { event.preventDefault(); setCreating(true) }}>
+      <Plus size={13} />{role === 'supplier' ? t('مورد جديد', 'New supplier') : t('عميل جديد', 'New customer')}
+    </button>}
+    {creating && <Suspense fallback={<Spinner />}><RelatedPartyForm role={role ?? 'customer'} onClose={() => setCreating(false)} onSaved={party => onChange(party.id, party)} /></Suspense>}
+    </div>
   )
 }
 
@@ -32,7 +43,7 @@ export function productOption(p: any): Option {
 export function ProductPicker({ value, onChange, initialLabel, small, autoFocus, warehouseId, inputRef, onKeyDown, type, disabled, recipePart, excludeId }: { value: any; onChange: (id: number | null, product: any) => void; initialLabel?: string; small?: boolean; autoFocus?: boolean; warehouseId?: number | null; inputRef?: React.Ref<HTMLInputElement>; onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void; type?: 'stock' | 'service'; disabled?: boolean; recipePart?: boolean; excludeId?: number }) {
   const t = useT()
   return (
-    <SearchSelect
+    <div className="picker-with-create"><SearchSelect
       value={value}
       onChange={(id, o) => onChange(id, o?.data ?? null)}
       disabled={disabled}
@@ -47,6 +58,10 @@ export function ProductPicker({ value, onChange, initialLabel, small, autoFocus,
       clearable={false}
       placeholder={t('اسم الصنف أو الكود أو الباركود', 'Item name, code or barcode')}
     />
+    {!disabled && can('products.manage') && <button type="button" className="picker-create" onClick={event => { event.preventDefault(); openRelated('/inventory/products/new', product => onChange(product.id, product)) }}>
+      <Plus size={13} />{t('صنف جديد', 'New item')}
+    </button>}
+    </div>
   )
 }
 

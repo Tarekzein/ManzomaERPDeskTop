@@ -1,5 +1,8 @@
 # Operations and recovery guide
 
+For the redesigned navigation, draft recovery and daily workflows, see the bilingual [Connected workspaces guide and checklist](workspaces.md). / لدليل التنقل الجديد والمسودات وخطوات العمل اليومية، راجع [دليل مساحات العمل المترابطة](workspaces.md).
+
+
 Current guide, 3 November 2026. The implementation backlog lives only in
 [water-filter-adaptation-plan.md](water-filter-adaptation-plan.md).
 

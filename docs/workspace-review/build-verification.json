@@ -1,0 +1,42 @@
+{
+  "date": "2026-11-08",
+  "version": "1.0.0",
+  "test_build": true,
+  "packaged_files_compared_per_platform": 108,
+  "platforms": [
+    "intel",
+    "apple_silicon",
+    "windows"
+  ],
+  "desktop_tests": 74,
+  "backend": {
+    "passed": 161,
+    "skipped": 2,
+    "assertions": 1349
+  },
+  "live_checks": {
+    "workspaces": 114,
+    "shared_ui": 35,
+    "spare_parts": 10,
+    "native_intel": 10
+  },
+  "typecheck": "passed",
+  "translations": "passed",
+  "artifacts": [
+    {
+      "name": "ManzomaERP-1.0.0-arm64.dmg",
+      "sha256": "c57e91ab8bb8c8947878cb8559c85b25778b620d87f7411cccd6ed2c7e00cf38",
+      "bytes": 235909376
+    },
+    {
+      "name": "ManzomaERP-1.0.0-x64.dmg",
+      "sha256": "ec4fe61cdab9dea2f2228be94f6d1a501131fae3bd7e9755b3480c14896bf8e1",
+      "bytes": 234433007
+    },
+    {
+      "name": "ManzomaERP-Setup-1.0.0.exe",
+      "sha256": "0a04b0f21970acc925c8cce7fc0d81545e45cf4a41635f18011bbd22f9fe50e4",
+      "bytes": 140308478
+    }
+  ]
+}

@@ -25,9 +25,12 @@ export function App() {
 function LicensedApplication() {
   const prefs = usePrefs(s => s.prefs)
   const { phase, profile, user } = useSession()
-  // Each company and user gets their own set of open tabs.
+  // Unlocking must retain the mounted editors and their dirty protection.
   useEffect(() => {
-    if (phase === 'ready' && profile && user) useWorkspace.getState().init(`${profile.id}:${user.id}`)
+    if (phase === 'ready' && profile && user) {
+      const key = `${profile.id}:${user.id}`
+      if (useWorkspace.getState().key !== key) useWorkspace.getState().init(key)
+    }
   }, [phase === 'ready', profile?.id, user?.id])
 
   // Follow the user's language when they sign in for the first time on this PC.

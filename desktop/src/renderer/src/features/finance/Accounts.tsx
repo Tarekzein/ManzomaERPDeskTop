@@ -1,3 +1,5 @@
+import { useModalDraft } from '@/features/forms/useModalDraft'
+import { rowAction } from '@/components/rowAction'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
 import { useMemo, useState } from 'react'
@@ -79,7 +81,7 @@ export default function Accounts() {
               const d = search ? 0 : depth.get(a.id) ?? 0
               const kids = children.get(a.id)?.length ?? 0
               return (
-                <tr key={a.id} className={a.is_group ? 'font-semibold' : ''} onDoubleClick={() => (a.is_group ? toggle(a.id) : navigate(`/finance/ledger/${a.id}`))} style={{ opacity: a.is_active ? 1 : 0.55 }}>
+                <tr key={a.id} className={a.is_group ? 'font-semibold' : ''} {...rowAction(() => { if (a.is_group) toggle(a.id); else navigate(`/finance/ledger/${a.id}`) })} style={{ opacity: a.is_active ? 1 : 0.55 }}>
                   <td>
                     <span className="inline-flex items-center gap-1.5" style={{ paddingInlineStart: d * 20 }}>
                       {a.is_group && kids > 0 ? <button className="btn btn-ghost btn-sm btn-icon" onClick={() => toggle(a.id)} aria-label={t('فتح', 'Expand')}>{open.has(a.id) ? <ChevronDown size={14} /> : <Chevron size={14} />}</button> : <span style={{ width: 28 }} />}
@@ -115,6 +117,7 @@ function AccountForm({ account, accounts, onClose }: { account: any; accounts: a
   const custom = useDynamicFields('accounts', account)
   const [form, setForm] = useState({ ...account, name_en: account.name_en ?? '', description: account.description ?? '', code: account.id ? account.code : '' })
   const [busy, setBusy] = useState(false)
+  const draft = useModalDraft(`account:${account.id ?? 'new'}`, { form, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   const parent = accounts.find((a) => a.id === form.parent_id)
   const save = async () => {
     setBusy(true)
@@ -123,6 +126,7 @@ function AccountForm({ account, accounts, onClose }: { account: any; accounts: a
       if (account.id) await api.put(`/accounts/${account.id}`, body)
       else await api.post('/accounts', body)
       invalidate('/accounts', '/lookups')
+      await draft.complete()
       toast.success(t('تم حفظ الحساب', 'Account saved'))
       onClose()
     } catch (e: any) {
@@ -133,15 +137,15 @@ function AccountForm({ account, accounts, onClose }: { account: any; accounts: a
     }
   }
   return (
-    <Modal title={account.id ? t('تعديل حساب', 'Edit account') : t('حساب جديد', 'New account')} onClose={onClose} footer={<>
+    <><Modal busy={busy} title={account.id ? t('تعديل حساب', 'Edit account') : t('حساب جديد', 'New account')} onClose={draft.close} footer={<>
       {account.id && !account.system_key && <Button variant="ghost" icon={Trash2} className="me-auto" onClick={async () => {
         if (!(await confirmDialog({ title: t('حذف الحساب؟', 'Delete this account?'), danger: true, confirmLabel: t('حذف', 'Delete') }))) return
-        try { await api.del(`/accounts/${account.id}`); invalidate('/accounts'); onClose() } catch (e: any) { toast.error(e.message) }
+        try { await api.del(`/accounts/${account.id}`); invalidate('/accounts'); await draft.complete(); onClose() } catch (e: any) { toast.error(e.message) }
       }}>{t('حذف', 'Delete')}</Button>}
-      <Button onClick={onClose}>{t('إلغاء', 'Cancel')}</Button>
+      <Button onClick={draft.close}>{t('إلغاء', 'Cancel')}</Button>
       <Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length} onClick={save}>{t('حفظ', 'Save')}</Button>
     </>}>
-      {custom.renderRecord(form, (next) => { const selected = accounts.find((a) => a.id === next.parent_id); setForm({ ...next, ...(selected ? { type: selected.type } : {}) }) }, DOMAIN_FORM_WIDGETS)}
-    </Modal>
+      <div onChangeCapture={draft.mark}>{draft.banner}{custom.renderRecord(form, next => { const selected = accounts.find(a => a.id === next.parent_id); setForm({ ...next, ...(selected ? { type: selected.type } : {}) }); draft.mark() }, DOMAIN_FORM_WIDGETS)}</div>
+    </Modal>{draft.guard}</>
   )
 }

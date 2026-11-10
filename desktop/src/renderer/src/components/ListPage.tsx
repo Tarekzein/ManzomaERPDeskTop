@@ -1,9 +1,11 @@
+import { MoreDetails } from './MoreDetails'
+import { useViewState } from '@/workspace/useViewState'
 import { CustomFieldFilters } from '@/features/forms/CustomFieldFilters'
 import type { FormSchema } from '@/features/forms/DynamicForm'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Download, RefreshCw, Search, SearchX } from 'lucide-react'
 import { DataTable, Pager, type Column, type Sort } from './DataTable'
-import { Button, Empty, ErrorBox, PageHeader } from './ui'
+import { Button, Empty, ErrorBox, MenuButton, PageHeader } from './ui'
 import { useApi } from '@/lib/query'
 import { type CsvColumn } from '@/lib/csv'
 import { useCsvExport } from '@/lib/useCsvExport'
@@ -55,16 +57,18 @@ export function ListPage<T extends Record<string, any>>({
   const dynamicSchema = useApi<FormSchema>(formKey ? `/forms/${formKey}` : null)
   const dynamicColumns = (dynamicSchema.data?.fields ?? []).filter((field) => field.usage_flags_json?.list)
   const dynamicFilters = (dynamicSchema.data?.fields ?? []).filter((field) => field.usage_flags_json?.filter)
-  const [customFilters, setCustomFilters] = useState<Record<string, string>>({})
-  const [search, setSearch] = useState('')
-  const [debounced, setDebounced] = useState('')
-  const [page, setPage] = useState(1)
-  const [sort, setSort] = useState<Sort>(() => ({ key: defaultSort.replace(/^-/, ''), dir: defaultSort.startsWith('-') ? 'desc' : 'asc' }))
+  const [customFilters, setCustomFilters] = useViewState<Record<string, string>>('customFilters', {})
+  const [search, setSearch] = useViewState('search', '')
+  const [debounced, setDebounced] = useState(search)
+  const [page, setPage] = useViewState('page', 1)
+  const [sort, setSort] = useViewState<Sort>('sort', () => ({ key: defaultSort.replace(/^-/, ''), dir: defaultSort.startsWith('-') ? 'desc' : 'asc' }))
   useEffect(() => {
     const timer = setTimeout(() => setDebounced(search), 250)
     return () => clearTimeout(timer)
   }, [search])
-  useEffect(() => setPage(1), [debounced, JSON.stringify(params)])
+  const filterKey = JSON.stringify({ search: debounced, params, customFilters, sort })
+  const previousFilter = useRef(filterKey)
+  useEffect(() => { if (filterKey !== previousFilter.current) { previousFilter.current = filterKey; setPage(1) } }, [filterKey])
 
   const query = { ...params, ...Object.fromEntries(Object.entries(customFilters).filter(([, value]) => value !== '').map(([key, value]) => [`custom[${key}]`, value])), search: debounced, page, per_page: perPage, sort: `${sort.dir === 'desc' ? '-' : ''}${sort.key}` }
   const { data, isLoading, error, refetch, isFetching } = useApi<any>(path, query, { placeholderData: (prev: any) => prev })
@@ -86,7 +90,7 @@ export function ListPage<T extends Record<string, any>>({
           <>
             {/* Page actions come last so the primary one sits at the end edge. */}
             <Button variant="ghost" icon={RefreshCw} onClick={() => refetch()} aria-label={t('تحديث', 'Refresh')} className={isFetching ? 'animate-pulse' : undefined} />
-            {csv && <Button icon={Download} disabled={search !== debounced || Boolean(formKey && !dynamicSchema.data)} loading={Boolean(download.progress)} onClick={doExport}>{t('تصدير', 'Export')}</Button>}
+            {csv && <MenuButton items={[{ label: t('تصدير كل النتائج المطابقة', 'Export all matching results'), icon: Download, disabled: search !== debounced || Boolean(formKey && !dynamicSchema.data) || Boolean(download.progress), onSelect: doExport }]}>{t('إجراءات أخرى', 'More actions')}</MenuButton>}
             {actions}
           </>
         }
@@ -99,8 +103,9 @@ export function ListPage<T extends Record<string, any>>({
           <Search size={14} className="absolute inset-y-0 start-2.5 my-auto muted" />
           <input className="input ps-8" placeholder={searchPlaceholder ?? t('بحث…', 'Search…')} value={search} onChange={(e) => setSearch(e.target.value)} />
         </div>
-        {filters}
-        <CustomFieldFilters fields={dynamicFilters} value={customFilters} onChange={(next) => { setCustomFilters(next); setPage(1) }} />
+        {(filters || dynamicFilters.length > 0) && <MoreDetails label={t('المزيد من عوامل التصفية', 'More filters')} className="list-filter-controls">
+          <div className="flex flex-wrap items-end gap-3">{filters}<CustomFieldFilters fields={dynamicFilters} value={customFilters} onChange={(next) => { setCustomFilters(next); setPage(1) }} /></div>
+        </MoreDetails>}
       </div>
       {summary && data?.totals && <div className="px-5 pb-3">{summary(data.totals)}</div>}
       {error ? <ErrorBox error={error} onRetry={() => refetch()} /> : null}

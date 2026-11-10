@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useViewState } from '@/workspace/useViewState'
 import { Plus } from 'lucide-react'
 import { ListPage } from '@/components/ListPage'
 import { DateRange, type Range } from '@/components/DateRange'
@@ -20,10 +20,10 @@ export default function Vouchers() {
   const { params, query } = useTab()
   const kind = params.kind as Kind
   const meta = VOUCHER_KINDS[kind]
-  const [range, setRange] = useState<Range>({ from: startOfMonth(), to: today() })
-  const [status, setStatus] = useState('')
-  const [method, setMethod] = useState('')
-  const [cash, setCash] = useState<number | null>(null)
+  const [range, setRange] = useViewState<Range>('range', { from: query.get('from') ?? startOfMonth(), to: query.get('to') ?? today() })
+  const [status, setStatus] = useViewState('status', query.get('status') ?? '')
+  const [method, setMethod] = useViewState('method', '')
+  const [cash, setCash] = useViewState<number | null>('cash', null)
   const filter = kind === 'expense' ? { expenses: 1 } : kind === 'payment' ? { type: 'payment', with_party: 1 } : { type: kind }
   const who = (r: any) => (r.party ? nameOf(r.party) : r.type === 'transfer' ? nameOf(r.to_cash_account) : r.payee || nameOf(r.account))
   return (

@@ -1,4 +1,6 @@
+import { useWorkspace } from '@/store/workspace'
 import { CompanySettings } from './CompanySettings'
+import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
 import { LanSharing } from './LanSharing'
 import { SetupGuideCard } from '@/features/onboarding/SetupGuideCard'
 import { useEffect, useState, type ReactNode } from 'react'
@@ -56,7 +58,7 @@ export default function SettingsPage() {
   const current = visible.find((s) => s.key === tab.params.section) ?? visible[0]
 
   return (
-    <div className="grid h-full" style={{ gridTemplateColumns: '220px minmax(0, 1fr)' }}>
+    <div className="settings-workspace">
       <nav className="overflow-auto py-4" style={{ borderInlineEnd: '1px solid var(--rule)', background: 'var(--sheet-2)' }} aria-label={t('أقسام الإعدادات', 'Settings sections')}>
         {(Object.keys(GROUPS) as Section['group'][]).map((g) => {
           const items = visible.filter((s) => s.group === g)
@@ -65,7 +67,7 @@ export default function SettingsPage() {
             <div key={g} className="mb-3">
               <div className="muted px-4 pb-1 text-[11px] font-semibold">{t(...GROUPS[g])}</div>
               {items.map((s) => (
-                <button key={s.key} className="settings-nav" aria-current={current?.key === s.key ? 'page' : undefined} onClick={() => tab.replace(`/settings/${s.key}`)}>{t(s.ar, s.en)}</button>
+                <button key={s.key} className="settings-nav" aria-current={current?.key === s.key ? 'page' : undefined} onClick={() => useWorkspace.getState().showView('settings', `/settings/${s.key}`)}>{t(s.ar, s.en)}</button>
               ))}
             </div>
           )
@@ -173,20 +175,24 @@ function DesktopSection() {
 // ─── My account ────────────────────────────────────────────────────────
 function ProfileSection() {
   const t = useT()
+  const tab = useTab()
   const user = useSession((s) => s.user)
   const [profile, setProfile] = useState({ name: user?.name ?? '', email: (user as any)?.email ?? '', phone: (user as any)?.phone ?? '' })
   const [pw, setPw] = useState({ current_password: '', password: '', password_confirmation: '' })
+  const recovery = useRecoverableDraft('my-profile', profile, value => { setProfile(value); tab.setDirty(true) })
   return (
-    <div className="grid gap-4" style={{ gridTemplateColumns: '1fr 1fr' }}>
+    <div className="profile-editor grid gap-4" onChangeCapture={() => tab.setDirty(true)} style={{ gridTemplateColumns: '1fr 1fr' }}>
+      <div className="col-span-full">{recovery.banner}</div>
       <Sheet title={t('بياناتي', 'My details')} bodyClassName="grid gap-3 p-4">
         <Field label={t('الاسم', 'Name')}><Input value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} /></Field>
         <Field label={t('البريد', 'Email')}><Input value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} dir="ltr" /></Field>
         <Field label={t('الهاتف', 'Phone')}><Input value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} dir="ltr" /></Field>
         <div className="flex justify-end"><Button variant="primary" icon={Save} onClick={async () => {
-          try { await api.put('/auth/profile', { name: profile.name, email: profile.email || null, phone: profile.phone || null }); await useSession.getState().refreshUser(); toast.success(t('تم الحفظ', 'Saved')) } catch (e: any) { toast.error(e.message) }
+          try { await api.put('/auth/profile', { name: profile.name, email: profile.email || null, phone: profile.phone || null }); await useSession.getState().refreshUser(); await recovery.clear(); tab.setDirty(Boolean(pw.current_password || pw.password || pw.password_confirmation)); toast.success(t('تم الحفظ', 'Saved')) } catch (e: any) { toast.error(e.message) }
         }}>{t('حفظ', 'Save')}</Button></div>
       </Sheet>
       <Sheet title={<span className="inline-flex items-center gap-2"><KeyRound size={15} />{t('تغيير كلمة المرور', 'Change password')}</span>} bodyClassName="grid gap-3 p-4">
+        <p className="muted text-[12px]">{t('أعد إدخال كلمات المرور بعد استعادة المسودة.', 'Re-enter passwords after restoring a draft.')}</p>
         <Field label={t('كلمة المرور الحالية', 'Current password')}><Input type="password" value={pw.current_password} onChange={(e) => setPw({ ...pw, current_password: e.target.value })} autoComplete="current-password" /></Field>
         <Field label={t('كلمة المرور الجديدة', 'New password')} hint={t('6 أحرف على الأقل', 'At least 6 characters')}><Input type="password" value={pw.password} onChange={(e) => setPw({ ...pw, password: e.target.value })} autoComplete="new-password" /></Field>
         <Field label={t('تأكيد كلمة المرور', 'Confirm password')}><Input type="password" value={pw.password_confirmation} onChange={(e) => setPw({ ...pw, password_confirmation: e.target.value })} autoComplete="new-password" /></Field>

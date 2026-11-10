@@ -1,3 +1,4 @@
+import { useModalDraft } from '@/features/forms/useModalDraft'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { dateTimeInput, utcDateTime } from '@/features/forms/dateTime'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
@@ -22,6 +23,7 @@ export function TaskForm({ task, leadId, partyId, opportunityId, onClose, onSave
     assigned_to: task?.assigned_to ?? user?.id ?? null,
   })
   const [busy, setBusy] = useState(false)
+  const draft = useModalDraft(`task:${task?.id ?? 'new'}:${leadId ?? partyId ?? opportunityId ?? ''}`, { form, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   const save = async () => {
     setBusy(true)
     try {
@@ -30,6 +32,7 @@ export function TaskForm({ task, leadId, partyId, opportunityId, onClose, onSave
       const body = { ...custom.payload(), title: form.title, notes: form.notes || null, priority: form.priority, due_at: utcDateTime(form.due_at), remind_at: remind ? remind.toISOString() : null, assigned_to: form.assigned_to, lead_id: task?.lead_id ?? leadId, party_id: task?.party_id ?? partyId, opportunity_id: task?.opportunity_id ?? opportunityId }
       task ? await api.put(`/crm/tasks/${task.id}`, body) : await api.post('/crm/tasks', body)
       invalidate('/crm', '/parties')
+      await draft.complete()
       toast.success(t('تم حفظ المتابعة', 'Follow-up saved'))
       onSaved?.()
       onClose()
@@ -41,8 +44,8 @@ export function TaskForm({ task, leadId, partyId, opportunityId, onClose, onSave
     }
   }
   return (
-    <Modal title={task ? t('تعديل المتابعة', 'Edit follow-up') : t('متابعة جديدة', 'New follow-up')} onClose={onClose} footer={<><Button onClick={onClose}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length || !form.title.trim()} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
-      {custom.renderRecord(form, (next) => setForm(next as typeof form), DOMAIN_FORM_WIDGETS)}
-    </Modal>
+    <><Modal busy={busy} title={task ? t('تعديل المتابعة', 'Edit follow-up') : t('متابعة جديدة', 'New follow-up')} onClose={draft.close} footer={<><Button onClick={draft.close}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length || !form.title.trim()} onClick={save}>{t('حفظ', 'Save')}</Button></>}>
+      <div onChangeCapture={draft.mark}>{draft.banner}{custom.renderRecord(form, next => { setForm(next as typeof form); draft.mark() }, DOMAIN_FORM_WIDGETS)}</div>
+    </Modal>{draft.guard}</>
   )
 }

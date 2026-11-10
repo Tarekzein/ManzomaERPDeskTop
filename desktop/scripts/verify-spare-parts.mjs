@@ -9,9 +9,10 @@ import { spawn, spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
 import electron from 'electron'
 
+const workspaceReview = process.argv.includes('--workspaces')
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const backend = resolve(root, '../backend')
-const output = await mkdtemp(join(tmpdir(), 'manzoma-spare-parts-'))
+const output = await mkdtemp(join(tmpdir(), workspaceReview ? 'manzoma-workspaces-' : 'manzoma-spare-parts-'))
 const database = join(output, 'company.sqlite')
 await writeFile(database, '')
 const env = { ...process.env, APP_ENV: 'testing', APP_DEBUG: 'false', DB_CONNECTION: 'sqlite', DB_DATABASE: database, DB_URL: '',
@@ -29,6 +30,7 @@ function runPhp(args) {
 }
 runPhp(['artisan', 'migrate', '--force', '--no-interaction'])
 runPhp(['-r', "require 'vendor/autoload.php'; $app = require 'bootstrap/app.php'; $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap(); app(App\\Modules\\Core\\Services\\InstallService::class)->install(['company_name'=>'Spare parts verification','admin_password'=>'spare-parts-test-123']);"])
+if (workspaceReview) runPhp(['-r', `require 'vendor/autoload.php'; $app = require 'bootstrap/app.php'; $app->make(Illuminate\\Contracts\\Console\\Kernel::class)->bootstrap(); foreach (['cashier','storekeeper','accountant','salesperson','technician'] as $role) { $user = App\\Models\\User::create(['name'=>$role,'username'=>$role,'password'=>'spare-parts-test-123','default_warehouse_id'=>1,'default_cash_account_id'=>1,'branch_id'=>1]); $user->assignRole($role); }`])
 const port = await new Promise((resolvePort, reject) => {
   const server = createServer(); server.once('error', reject); server.listen(0, '127.0.0.1', () => { const port = server.address().port; server.close(() => resolvePort(port)) })
 })
@@ -43,11 +45,11 @@ try {
     await new Promise(resolveWait => setTimeout(resolveWait, 100))
   }
   if (!started) throw new Error('Isolated backend did not start: ' + serverLog)
-  await build({ configFile: false, root: resolve(root, 'tests/fixtures/spare-parts'), base: './', logLevel: 'warn',
+  await build({ configFile: false, root: resolve(root, workspaceReview ? 'tests/fixtures/workspaces' : 'tests/fixtures/spare-parts'), base: './', logLevel: 'warn',
     resolve: { alias: { '@': resolve(root, 'src/renderer/src'), '@shared': resolve(root, 'src/shared') } },
     plugins: [react(), tailwindcss()], build: { outDir: join(output, 'dist'), emptyOutDir: true, chunkSizeWarningLimit: 2500 } })
   const code = await new Promise((resolveExit, reject) => {
-    const child = spawn(electron, [resolve(root, 'scripts/verify-spare-parts-electron.cjs'), output, baseUrl], { cwd: root, env, stdio: 'inherit' })
+    const child = spawn(electron, [resolve(root, workspaceReview ? 'scripts/verify-workspaces-electron.cjs' : 'scripts/verify-spare-parts-electron.cjs'), output, baseUrl], { cwd: root, env, stdio: 'inherit' })
     child.on('error', reject); child.on('exit', resolveExit)
   })
   if (code !== 0) {

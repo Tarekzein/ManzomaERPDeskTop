@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process'
 import { delimiter, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -34,11 +34,16 @@ async function command(script, parameters = [], retry = false, extraEnv = {}) {
 await command('node_modules/electron-vite/bin/electron-vite.js', ['build'])
 await command('scripts/prepare-backend.mjs', [], true)
 await command('scripts/verify-distribution.mjs', ['--staged-only'])
+// Use the exact release checksums distributed in the installed Electron package.
+// This retains integrity verification and lets verified cached archives work offline.
+const builderConfig = resolve(root, 'build/packaging.config.json')
+writeFileSync(builderConfig, JSON.stringify({ extends: resolve(root, 'electron-builder.yml'), electronDownload: { force: false, checksums: JSON.parse(readFileSync(resolve(root, 'node_modules/electron/checksums.json'), 'utf8')) } }))
 for (const target of targets) {
   const runtimePlatform = { mac: 'darwin', win: 'win32', linux: 'linux' }[target]
   const arches = target === 'mac' ? ['x64', 'arm64'] : target === 'win' ? ['x64'] : [process.arch]
   for (const arch of arches) await command('scripts/fetch-php.mjs', [runtimePlatform, arch], true)
   const flags = target === 'mac' && testing ? ['--mac','dir','--x64','--arm64','--publish=never',...forwarded] : [`--${target}`, '--publish=never', ...forwarded]
+  flags.push(`--config=${builderConfig}`)
   // Documents/iCloud/File Provider can recreate Finder metadata while signing.
   // Seal Mac bundles on local temporary storage, then copy the finished DMGs.
   const macOutput = target === 'mac' ? mkdtempSync(resolve(tmpdir(), 'manzoma-macos-build-')) : null

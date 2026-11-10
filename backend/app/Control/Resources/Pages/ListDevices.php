@@ -7,5 +7,7 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListDevices extends ListRecords
 {
+    use Concerns\HandlesControlErrors;
+
     protected static string $resource = DeviceResource::class;
 }

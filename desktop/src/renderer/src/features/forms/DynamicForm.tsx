@@ -200,6 +200,7 @@ export function useDynamicFields(formKey: string, record?: RecordMetadata | null
       return { form_key: formKey, custom_fields: writableCustomValues(schema.data, values), form_version: schema.data.version, lock_version: lockVersion.current }
     },
     renderRecord: (core: FormValues, changeCore: (values: FormValues) => void, widgets: FormWidgets = NO_WIDGETS, readOnly = false, primaryCoreFields?: string[]) => {
+      primaryCoreFields ??= ['core.name', 'core.mobile', 'core.phone', 'core.date', 'core.party_id', 'core.warehouse_id', 'core.amount', 'core.description', 'core.title', 'core.scheduled_start', 'core.request_id', 'core.product_id', 'core.unit_id']
       if (!schema.data) return schema.error ? <ErrorBox error={schema.error} /> : <Spinner />
       const definition = schema.data
       if (!definition.core_fields?.length) return <ErrorBox error={new Error(t('حدّث الخادم لدعم هذا النموذج قبل الحفظ.', 'Update the server to support this form before saving.'))} />

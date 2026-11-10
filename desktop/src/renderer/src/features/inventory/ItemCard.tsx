@@ -1,4 +1,6 @@
-import { useState } from 'react'
+import { useContext } from 'react'
+import { ProductFileNavigation } from './productFileContext'
+import { useViewState } from '@/workspace/useViewState'
 import { Printer } from 'lucide-react'
 import { useApi } from '@/lib/query'
 import { date, money, qty, startOfYear, today } from '@/lib/format'
@@ -16,19 +18,21 @@ import { TablePrint } from '@/features/print/templates'
 /** كارت الصنف: every movement of one item with a running quantity. */
 export default function ItemCard() {
   const t = useT()
+  const fileNavigate = useContext(ProductFileNavigation)
   const { params } = useTab()
-  const [range, setRange] = useState({ from: startOfYear(), to: today() })
-  const [warehouse, setWarehouse] = useState<number | null>(null)
-  const { data, isLoading, error } = useApi<any>(`/products/${params.id}/card`, { ...range, warehouse_id: warehouse })
+  const [range, setRange] = useViewState('range', { from: startOfYear(), to: today() })
+  const [warehouse, setWarehouse] = useViewState<number | null>('warehouse', null)
+  const { data, isLoading, error, refetch } = useApi<any>(`/products/${params.id}/card`, { ...range, warehouse_id: warehouse })
   useTabTitle(data ? `${t('كارت', 'Card')} ${nameOf(data.product)}` : undefined)
   if (isLoading) return <Spinner />
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} onRetry={() => { void refetch() }} />
+  if (!data) return <Spinner />
   const showCost = data.closing_value !== null
   const rows = [{ id: 'o', date: '', reference: '', source_type: null, in: 0, out: 0, balance: data.opening_quantity, value: data.opening_value, _opening: true }, ...data.lines]
   return (
     <div className="flex h-full flex-col">
       <PageHeader title={`${t('كارت صنف', 'Item card')}: ${nameOf(data.product)}`} subtitle={<span className="num">{data.product.code}</span>} actions={<>
-        <Button onClick={() => navigate(`/inventory/products/${params.id}`)}>{t('بيانات الصنف', 'Item details')}</Button>
+        <Button onClick={() => fileNavigate ? fileNavigate('details') : navigate(`/inventory/products/${params.id}`)}>{t('بيانات الصنف', 'Item details')}</Button>
         <DateRange value={range} onChange={setRange} />
         <div className="w-44"><LookupSelect kind="warehouses" value={warehouse} onChange={setWarehouse} placeholder={t('كل المخازن', 'All warehouses')} /></div>
         <Button icon={Printer} onClick={() => printElement(<TablePrint title={`${t('كارت صنف', 'Item card')} ${nameOf(data.product)}`} subtitle={`${date(range.from)} — ${date(range.to)}`} rows={data.lines} columns={[

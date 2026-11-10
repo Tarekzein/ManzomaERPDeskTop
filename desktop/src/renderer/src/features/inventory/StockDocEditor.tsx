@@ -1,3 +1,5 @@
+import { useWorkspace } from '@/store/workspace'
+import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
 import { StockHeaderProvider, STOCK_FORM_WIDGETS } from './StockFormWidgets'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
 import { useEffect, useMemo, useState } from 'react'
@@ -74,7 +76,7 @@ export default function StockDocEditor() {
   }
 
   useEffect(() => {
-    if (!doc) return
+    if (!doc || useWorkspace.getState().tabs.find(frame => frame.id === tab.tabId)?.dirty) return
     setHeader({ date: doc.date?.slice(0, 10), warehouse_id: doc.warehouse_id, to_warehouse_id: doc.to_warehouse_id, reason: doc.reason ?? '', notes: doc.notes ?? '' })
     setLines(doc.lines.map((l: any) => ({
       key: `l${l.id}`, id: l.id, serial_numbers: l.serial_numbers ?? [], product_id: l.product_id, product: { ...l.product, units: l.product_unit ? [l.product_unit] : [] }, product_unit_id: l.product_unit_id,
@@ -121,6 +123,7 @@ export default function StockDocEditor() {
       const r = id ? await api.put(`/stock-documents/${type}/${id}`, body()) : await api.post(`/stock-documents/${type}`, body())
       custom.acceptSaved(r.data)
       tab.setDirty(false)
+      await recovery.clear()
       invalidate('/stock-documents', '/stock', '/products')
       if (!id) tab.replace(`/inventory/docs/${type}/${r.data.id}`)
       else void refetch()
@@ -157,14 +160,17 @@ export default function StockDocEditor() {
     return l.counted_quantity !== null && Math.abs(toNumber(l.counted_quantity) - toNumber(l.system_quantity)) > 0.0001
   }), [lines, countFilter, type])
 
+  const recovery = useRecoverableDraft(`stock:${type}:${id ?? tab.tabId}`, { header, lines, custom: custom.values }, draft => { setHeader(draft.header); setLines(draft.lines); custom.setValues(draft.custom); tab.setDirty(true) }, editable && manage && (!id || Boolean(data?.data)))
+
   if (id && isLoading) return <Spinner />
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} onRetry={() => { void refetch() }} />
   const counted = lines.filter((l) => l.counted_quantity !== null).length
   const unitName = (l: Line) => nameOf(l.product?.units?.find((u: any) => u.id === l.product_unit_id)?.unit ?? l.product?.base_unit)
   const incoming = (l: Line) => type === 'opening' || (type === 'adjustment' && l.direction === 'in')
 
   return (
     <div className="pb-8">
+      <div className="px-5 pt-3">{recovery.banner}</div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-3" style={{ borderBottom: '1px solid var(--rule)' }}>
         <div className="flex items-center gap-3">
@@ -183,7 +189,7 @@ export default function StockDocEditor() {
           {manage && editable && type !== 'transfer' && (type !== 'count' || doc?.status === 'in_progress') && <Button variant="primary" icon={CheckCheck} loading={busy} kbd="F9" onClick={async () => {
             const msg = type === 'count' ? t(`تم عدّ ${counted} من ${lines.length} بند. البنود غير المعدودة لن تتغير.`, `${counted} of ${lines.length} lines counted. Uncounted lines stay unchanged.`) : t('سيتم تحديث المخزون والقيود.', 'Stock and the ledger will be updated.')
             if (await confirmDialog({ title: t('ترحيل المستند؟', 'Post this document?'), message: msg })) void act('post')
-          }}>{t('ترحيل', 'Post')}</Button>}
+          }}>{t('تأكيد تحديث المخزون', 'Confirm stock update')}</Button>}
           {manage && doc?.status === 'in_transit' && <Button variant="primary" icon={PackageCheck} onClick={() => setReceiving(true)}>{t('تأكيد الاستلام', 'Confirm receipt')}</Button>}
           {manage && doc && editable && <Button variant="ghost" icon={Ban} onClick={async () => { if (await confirmDialog({ title: t('إلغاء المستند؟', 'Cancel this document?'), danger: true })) void act('cancel', {}, false) }}>{t('إلغاء', 'Cancel')}</Button>}
           {manage && doc?.status === 'posted' && type !== 'transfer' && <Button variant="ghost" icon={Ban} onClick={async () => { const reason = await reasonDialog({ title: t('إلغاء مستند مرحل', 'Void a posted document'), message: t('سيتم عكس حركة المخزون والقيد.', 'Stock moves and the journal entry are reversed.') }); if (reason) void act('void', { reason }, false) }}>{t('إلغاء الترحيل', 'Void')}</Button>}

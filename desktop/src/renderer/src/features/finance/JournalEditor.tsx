@@ -1,3 +1,4 @@
+import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
 import { useEffect, useMemo, useState } from 'react'
@@ -9,7 +10,7 @@ import { date, money, round2, today, toNumber } from '@/lib/format'
 import { sourceLabel, sourceLink } from '@/lib/docTypes'
 import { nameOf, useT } from '@/store/prefs'
 import { can } from '@/store/session'
-import { navigate } from '@/store/workspace'
+import { navigate, useWorkspace } from '@/store/workspace'
 import { useTab, useTabTitle } from '@/workspace/TabContext'
 import { AccountPicker, LookupSelect, PartyPicker } from '@/components/Pickers'
 import { Button, ErrorBox, Input, Money, NumberInput, Sheet, Spinner } from '@/components/ui'
@@ -41,7 +42,7 @@ export default function JournalEditor() {
   useTabTitle(entry ? `${t('قيد', 'Entry')} ${entry.number}` : undefined)
 
   useEffect(() => {
-    if (!entry) return
+    if (!entry || useWorkspace.getState().tabs.find(frame => frame.id === tab.tabId)?.dirty) return
     setHeader({ date: entry.date?.slice(0, 10), description: entry.description, reference: entry.reference ?? '' })
     setLines(entry.lines.map((l: any) => ({ key: `l${l.id}`, account_id: l.account_id, debit: toNumber(l.debit), credit: toNumber(l.credit), party_id: l.party_id, party_label: l.party?.name, cost_center_id: l.cost_center_id, description: l.description ?? '' })))
   }, [entry])
@@ -62,6 +63,7 @@ export default function JournalEditor() {
       const r = id ? await api.put(`/journals/${id}`, body) : await api.post('/journals', body)
       custom.acceptSaved(r.data)
       tab.setDirty(false)
+      await recovery.clear()
       invalidate('/journals', '/accounts', '/reports')
       toast.success(post ? t('تم ترحيل القيد', 'Entry posted') : t('تم حفظ المسودة', 'Draft saved'))
       if (!id) tab.replace(`/finance/journals/${r.data.id}`)
@@ -74,13 +76,16 @@ export default function JournalEditor() {
     }
   }
 
+  const recovery = useRecoverableDraft(`journal:${id ?? tab.tabId}`, { header, lines, custom: custom.values }, draft => { setHeader(draft.header); setLines(draft.lines); custom.setValues(draft.custom); tab.setDirty(true) }, editable && (!id || Boolean(data?.data)))
+
   if (id && isLoading) return <Spinner />
-  if (error) return <ErrorBox error={error} />
+  if (error) return <ErrorBox error={error} onRetry={() => { void refetch() }} />
   const accountOf = (aid: number | null) => accounts.find((a) => a.id === aid)
   const link = entry ? sourceLink(entry.source_type, entry.source_id) : null
 
   return (
     <div className="pb-8">
+      <div className="px-5 pt-3">{recovery.banner}</div>
 
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-3" style={{ borderBottom: '1px solid var(--rule)' }}>
         <div className="flex items-center gap-3">
@@ -96,7 +101,7 @@ export default function JournalEditor() {
             { header: t('الحساب', 'Account'), value: (l) => `${l.account?.code} ${nameOf(l.account)}` }, { header: t('الطرف', 'Party'), value: (l) => l.party?.name ?? '' }, { header: t('البيان', 'Description'), value: (l) => l.description ?? '' },
             { header: t('مدين', 'Debit'), value: (l) => (toNumber(l.debit) ? money(l.debit) : ''), align: 'end' }, { header: t('دائن', 'Credit'), value: (l) => (toNumber(l.credit) ? money(l.credit) : ''), align: 'end' },
           ]} totals={['', '', t('الإجمالي', 'Totals'), money(totals.debit), money(totals.credit)]} />, { paper: 'A4', title: entry.number })}>{t('طباعة', 'Print')}</Button>}
-          {editable && entry && <Button variant="ghost" icon={Trash2} onClick={async () => { if (await confirmDialog({ title: t('حذف المسودة؟', 'Delete this draft?'), danger: true })) { await api.del(`/journals/${entry.id}`); invalidate('/journals'); tab.close() } }} aria-label={t('حذف', 'Delete')} />}
+          {editable && entry && <Button variant="ghost" icon={Trash2} onClick={async () => { if (await confirmDialog({ title: t('حذف المسودة؟', 'Delete this draft?'), danger: true })) { await api.del(`/journals/${entry.id}`); invalidate('/journals'); tab.setDirty(false); tab.close() } }} aria-label={t('حذف', 'Delete')} />}
           {editable && <Button icon={Save} loading={busy} onClick={() => save(false)}>{t('حفظ مسودة', 'Save draft')}</Button>}
           {editable && can('journals.post') && <Button variant="primary" icon={CheckCheck} loading={busy} disabled={diff !== 0} onClick={() => save(true)} kbd="F9">{t('ترحيل', 'Post')}</Button>}
           {entry?.status === 'posted' && manual && can('journals.post') && !entry.reversed_by_id && <Button icon={Undo2} onClick={async () => {

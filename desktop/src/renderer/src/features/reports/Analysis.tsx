@@ -1,8 +1,10 @@
+import { useReportRange } from '@/workspace/useReportRange'
+import { useViewState } from '@/workspace/useViewState'
 import { useState } from 'react'
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Download, Filter, Printer, X } from 'lucide-react'
 import { useApi } from '@/lib/query'
-import { date, int, money, percent, qty, startOfYear, today, toNumber } from '@/lib/format'
+import { date, int, money, percent, qty, toNumber } from '@/lib/format'
 import { docLabel } from '@/lib/docTypes'
 import { exportCsv } from '@/lib/csv'
 import { nameOf, useT } from '@/store/prefs'
@@ -25,8 +27,8 @@ export default function Analysis() {
   const { params } = useTab()
   const side = params.side === 'purchases' ? 'purchases' : 'sales'
   const lookups = useSession((s) => s.lookups)
-  const [range, setRange] = useState({ from: startOfYear(), to: today() })
-  const [by, setBy] = useState<Dim>('month')
+  const [range, setRange] = useReportRange()
+  const [by, setBy] = useViewState<Dim>('by', 'month')
   const [filters, setFilters] = useState<Record<string, { id: number; label: string }>>({})
   const query = { ...range, by, ...Object.fromEntries(Object.entries(filters).map(([k, v]) => [k, v.id])) }
   const { data, isLoading, error } = useApi<any>(`/reports/analysis/${side}`, query)

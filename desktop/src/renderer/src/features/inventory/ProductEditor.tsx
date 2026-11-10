@@ -1,3 +1,6 @@
+import { useContext } from 'react'
+import { ProductFileNavigation } from './productFileContext'
+import { MoreDetails } from '@/components/MoreDetails'
 import { ProductSpareParts } from './ProductSpareParts'
 import { DOMAIN_FORM_WIDGETS } from '@/features/forms/DomainFormWidgets'
 import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
@@ -10,7 +13,7 @@ import { invalidate, useApi } from '@/lib/query'
 import { date, money, qty, today, toNumber } from '@/lib/format'
 import { nameOf, useT } from '@/store/prefs'
 import { can, useSession } from '@/store/session'
-import { navigate, useWorkspace } from '@/store/workspace'
+import { completeRelated, navigate, useWorkspace } from '@/store/workspace'
 import { useActiveTab, useTab, useTabTitle } from '@/workspace/TabContext'
 import { Button, Check, ErrorBox, Field, FormSection, Input, Money, NumberInput, Pill, Segmented, Select, Spinner, Textarea } from '@/components/ui'
 import { confirmDialog } from '@/components/Dialogs'
@@ -37,6 +40,7 @@ type Tracking = 'none' | 'batches' | 'serials'
  */
 export default function ProductEditor() {
   const t = useT()
+  const fileNavigate = useContext(ProductFileNavigation)
   const tab = useTab()
   const id = tab.params.id
   const lookups = useSession((s) => s.lookups)
@@ -62,7 +66,7 @@ export default function ProductEditor() {
   useTabTitle(product ? nameOf(product) : id ? undefined : t('صنف جديد', 'New item'))
 
   useEffect(() => {
-    if (!product) return
+    if (!product || useWorkspace.getState().tabs.find(frame => frame.id === tab.tabId)?.dirty) return
     setForm({ ...product, eta_code_type: product.eta_code_type ?? '', eta_item_code: product.eta_item_code ?? '', description: product.description ?? '', name_en: product.name_en ?? '' })
     setUnits(product.units.map((u: any) => ({
       id: u.id, unit_id: u.unit_id, factor: toNumber(u.factor), barcode: u.barcode ?? '', sale_price: u.sale_price !== null ? toNumber(u.sale_price) : null,
@@ -102,6 +106,7 @@ export default function ProductEditor() {
       tab.setDirty(false)
       await recovery.clear()
       toast.success(t('تم حفظ الصنف', 'Item saved'))
+      if (completeRelated(tab.tabId, r.data)) return
       if (!id) tab.replace(`/inventory/products/${r.data.id}`)
       else void refetch()
     } catch (e: any) {
@@ -186,6 +191,7 @@ export default function ProductEditor() {
     try {
       await api.del(`/products/${product.id}`)
       invalidate('/products')
+      tab.setDirty(false)
       tab.close()
     } catch (e: any) {
       toast.error(e.message)
@@ -203,7 +209,7 @@ export default function ProductEditor() {
         </div>
         <div className="flex items-center gap-2">
           {dirty && manage && <span className="inline-flex items-center gap-1.5 text-[12px] warn"><span className="dot" style={{ background: 'var(--amber)' }} />{t('تعديلات غير محفوظة', 'Unsaved changes')}</span>}
-          {product && can('stock.view') && <Button icon={BookOpenText} onClick={() => navigate(`/inventory/card/${product.id}`)}>{t('كارت الصنف', 'Item card')}</Button>}
+          {product && can('stock.view') && <Button icon={BookOpenText} onClick={() => fileNavigate ? fileNavigate('history') : navigate(`/inventory/card/${product.id}`)}>{t('كارت الصنف', 'Item card')}</Button>}
           {manage && <Button variant="primary" icon={Save} loading={busy} onClick={save} title="Ctrl+S">{t('حفظ', 'Save')}</Button>}
         </div>
       </header>
@@ -237,6 +243,7 @@ export default function ProductEditor() {
               <Field label={t('الباركود', 'Barcode')} error={err(`units.${baseIndex}.barcode`)}><Input value={base?.barcode ?? ''} onChange={(e) => updUnit(baseIndex, { barcode: e.target.value })} dir="ltr" /></Field>
             </div>
 
+            <MoreDetails label={t('وحدات وأسعار إضافية', 'More units and prices')} initialOpen={extra.length > 0}>
             {(stock || extra.length > 0) && <div className="form-sub">
               <h4>{t('وحدات أكبر', 'Larger units')}</h4>
               {manage && <Button size="sm" variant="ghost" icon={Plus} onClick={addUnit}>{t('إضافة وحدة', 'Add unit')}</Button>}
@@ -308,6 +315,7 @@ export default function ProductEditor() {
                 </div>
               </>
             )}
+            </MoreDetails>
           </FormSection>
 
           {stock && <ProductSpareParts productId={product?.id} enabled={Boolean(form.uses_spare_parts)} rows={form.spare_parts ?? []}
@@ -389,6 +397,7 @@ export default function ProductEditor() {
             </FormSection>
           )}
 
+          <MoreDetails>
           <FormSection title={t('تفاصيل أخرى', 'More details')} description={t('اختيارية: وصف الصنف، وكوده في منظومة الفاتورة الإلكترونية.', 'Optional: a description, and the item code for e-invoicing.')}>
             <div className="grid grid-cols-3 gap-x-3 gap-y-4">
               <Field label={t('الوصف', 'Description')} className="col-span-3" error={err('description')}><Textarea rows={3} value={form.description} onChange={(e) => set({ description: e.target.value })} /></Field>
@@ -400,6 +409,7 @@ export default function ProductEditor() {
               {product && manage && <Button size="sm" variant="danger" icon={Trash2} onClick={remove}>{t('حذف الصنف', 'Delete item')}</Button>}
             </div>
           </FormSection>
+          </MoreDetails>
         </div>
       </fieldset>
     </div>

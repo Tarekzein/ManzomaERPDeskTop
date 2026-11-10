@@ -63,12 +63,12 @@ async function js(expression) {
 }
 async function wait(expression, timeout = 90000) { const end = Date.now()+timeout; while (Date.now()<end) { try { if (await js(`Promise.resolve(${expression}).then(Boolean)`)) return } catch {} await delay(150) } throw new Error('Timed out: '+expression) }
 async function click(text) {
-  const selector = `Array.from(document.querySelectorAll('button')).find(button=>button.getClientRects().length && getComputedStyle(button).visibility==='visible' && !button.disabled && button.textContent.replace(button.querySelector('kbd')?.textContent??'','').trim()===${JSON.stringify(text)})`
+  const selector = `Array.from(document.querySelectorAll('button')).find(button=>button.getClientRects().length && getComputedStyle(button).visibility==='visible' && !button.disabled && (button.textContent.replace(button.querySelector('kbd')?.textContent??'','').trim()===${JSON.stringify(text)} || button.getAttribute('aria-label')===${JSON.stringify(text)} || (button.getAttribute('role')==='menuitem' && button.querySelector('span')?.textContent.trim()===${JSON.stringify(text)})))`
   await wait(selector); await js(selector+'.click()'); await delay(100)
 }
 async function fill(label, value) {
   const selector = `Array.from(document.querySelectorAll('label')).find(label=>getComputedStyle(label).visibility==='visible' && label.textContent.includes(${JSON.stringify(label)}) && label.querySelector('input'))?.querySelector('input')`
-  await wait(selector); await js(`(()=>{const input=${selector};input.focus();input.select()})()`); await cdp('Input.insertText', { text: String(value) })
+  await wait(selector); await js(`(()=>{const input=${selector};for(let parent=input.parentElement;parent;parent=parent.parentElement)if(parent.tagName==='DETAILS')parent.open=true;input.focus();input.select()})()`); await cdp('Input.insertText', { text: String(value) })
 }
 async function launch() {
   mkdirSync(join(root,profileDirectory),{recursive:true,mode:0o700})
@@ -128,8 +128,11 @@ try {
   offline=true
   await wait('window.erp.backend.status().then(status=>status.state===\'running\' && Boolean(status.automation?.lastSuccess))')
   const status=await js('window.erp.backend.status()');if(!status.baseUrl?.startsWith('http://127.0.0.1:'))throw new Error('Local company did not start bundled PHP')
-  await click('Inventory');await click('Items');await click('New item');await fill('Item name','Packaged fixture filter');await fill('Code','PKG-FILTER');await click('Save')
+  await click('Products & stock');await click('New item');await fill('Item name','Packaged fixture filter');await fill('Code','PKG-FILTER');await click('Save')
   await wait(`(async()=>{const status=await window.erp.backend.status();const token=await window.erp.auth.getToken(status.profileId);const headers=await window.erp.licensing.headers('GET','/api/products');const response=await fetch(status.baseUrl+'/api/products?search=PKG-FILTER',{headers:{...headers,Authorization:'Bearer '+token}});return response.ok && (await response.json()).data.some(row=>row.code==='PKG-FILTER')})()`)
+  await click('Back');await click('New item');await fill('Item name','Recover packaged workspace draft')
+  await js(`(()=>{const select=document.querySelector('.area-view-picker select');select.value='/inventory/stock';select.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await wait(`document.querySelector('[role=dialog]')?.textContent.includes('Keep your changes')`);await click('Save draft');await wait(`!document.querySelector('[role=dialog]')`)
   await js('window.erp.profiles.close()');results.push('Offline company creation, product save, setup guide and local automation')
   const localProfile = (await js('window.erp.profiles.list()')).find(profile => profile.mode === 'local')
   await close()
@@ -141,6 +144,15 @@ try {
   await wait(`[...document.querySelectorAll('li')].some(row=>row.textContent.includes('Packaged offline fixture'))`)
   await js(`(()=>{const row=[...document.querySelectorAll('li')].find(row=>row.textContent.includes('Packaged offline fixture'));[...row.querySelectorAll('button')].find(button=>button.textContent.trim()==='Open').click()})()`);await login();await wait('window.erp.licensing.status().then(status=>status.valid)');await wait(`(async()=>{const status=await window.erp.backend.status();const token=await window.erp.auth.getToken(status.profileId);const headers=await window.erp.licensing.headers('GET','/api/products');const response=await fetch(status.baseUrl+'/api/products?search=PKG-FILTER',{headers:{...headers,Authorization:'Bearer '+token}});return response.ok && (await response.json()).data.some(row=>row.code==='PKG-FILTER')})()`);results.push('Offline license and saved product survive process restart')
   results.push('Stale development provider caches rebuilt without losing saved company data')
+  await click('Today');await wait(`document.querySelector('.unfinished-work button')`);await js(`document.querySelector('.unfinished-work button').click()`)
+  await wait(`document.querySelector('.workspace-screen.foreground')?.textContent.includes('Restore draft')`);await click('Restore draft')
+  await wait(`[...document.querySelector('.workspace-screen.foreground').querySelectorAll('input')].some(input=>input.value==='Recover packaged workspace draft')`)
+  results.push('Workspace navigation and encrypted form draft survive a full offline process restart')
+  await click('My account');await click('Lock screen');await wait(`document.body.textContent.includes('Screen locked')`)
+  await fill('Password','Acceptance-password-123');await click('Unlock');await wait(`!document.body.textContent.includes('Screen locked')`)
+  await wait(`[...document.querySelector('.workspace-screen.foreground').querySelectorAll('input')].some(input=>input.value==='Recover packaged workspace draft')`)
+  await click('Back');await wait(`document.querySelector('[role=dialog]')?.textContent.includes('Keep your changes')`);await click('Discard');await wait(`!document.querySelector('[role=dialog]')`)
+  results.push('Lock and unlock retain the unfinished editor and its navigation guard')
   offline=false;const confirmed=await js('window.erp.licensing.refresh()');if(!confirmed.valid || confirmed.unconfirmedLocalCompanies!==0)throw new Error('Offline company confirmation did not complete on reconnection')
   console.log('Checking second-company denial and encrypted LAN pairing…')
   if(!await js(`window.erp.profiles.createLocal({name:'Forbidden second company',adminUsername:'owner',adminPassword:'password123',adminName:'Owner',currency:'EGP',vatRate:14,locale:'en',demo:false}).then(()=>false,error=>error.message.includes('only one company'))`))throw new Error('Second local company was allowed')

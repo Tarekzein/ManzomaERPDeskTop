@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { TabContext } from '@/workspace/TabContext'
 import { useQueries } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { qty, toNumber } from '@/lib/format'
@@ -24,12 +26,13 @@ export function SparePartsPanel({ lines, warehouseId, status, isReturn }: {
   lines: DocLine[]; warehouseId: number | null; status: string; isReturn: boolean
 }) {
   const t = useT()
+  const tab = useContext(TabContext)
   const actual = status === 'posted' || status === 'void'
   const ids = [...new Set(lines.filter(l => l.product_id).map(l => l.product_id!))]
   const queries = useQueries({ queries: ids.map(id => ({
     queryKey: [`/products/${id}/price`, { warehouse_id: warehouseId, kind: 'sale' }],
     queryFn: () => api.get(`/products/${id}/price`, { warehouse_id: warehouseId, kind: 'sale' }),
-    enabled: !actual && !isReturn,
+    enabled: !actual && !isReturn && tab?.visible !== false,
   })) })
   const rows = lines.flatMap(line => {
     const components: ComponentRow[] = actual ? line.components ?? [] : isReturn ? line.source_components ?? []

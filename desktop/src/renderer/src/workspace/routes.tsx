@@ -1,9 +1,10 @@
 import { lazy } from 'react'
+import { AREAS } from './areas'
 import type { LucideIcon } from 'lucide-react'
 import {
   ArrowLeftRight, BadgePercent, BarChart3, BookOpen, Boxes, Calculator, CalendarCheck, ClipboardCheck, ClipboardList, FileBarChart, FileClock, FileInput, FileMinus,
   FileOutput, FileSpreadsheet, FileText, Gauge, HandCoins, Handshake, Landmark, LayoutDashboard, ListTree, NotebookPen, Package, PackageCheck, PackageOpen, PackagePlus,
-  Percent, PieChart, Receipt, ReceiptText, Scale, Settings, ShoppingCart, Target, Timer, TrendingDown, Truck, UserPlus, Users, Wallet, WalletCards, Warehouse, Workflow,
+  Percent, PieChart, Receipt, ReceiptText, Scale, Settings, ShoppingCart, Target, Timer, TrendingDown, Truck, UserPlus, Wallet, WalletCards, Warehouse, Workflow,
 } from 'lucide-react'
 import { tr } from '@/store/prefs'
 import { docLabel, STOCK_DOCS, VOUCHER_KINDS } from '@/lib/docTypes'
@@ -23,12 +24,12 @@ const CrmReports = lazy(() => import('@/features/crm/CrmReports'))
 const DocumentList = lazy(() => import('@/features/trading/DocumentList'))
 const DocumentEditor = lazy(() => import('@/features/trading/DocumentEditor'))
 const Products = lazy(() => import('@/features/inventory/Products'))
+const ProductFile = lazy(() => import('@/features/inventory/ProductFile'))
 const ProductEditor = lazy(() => import('@/features/inventory/ProductEditor'))
 const StockOnHand = lazy(() => import('@/features/inventory/StockOnHand'))
 const StockDocList = lazy(() => import('@/features/inventory/StockDocList'))
 const StockDocEditor = lazy(() => import('@/features/inventory/StockDocEditor'))
 const InventoryReports = lazy(() => import('@/features/inventory/InventoryReports'))
-const ItemCard = lazy(() => import('@/features/inventory/ItemCard'))
 const Accounts = lazy(() => import('@/features/finance/Accounts'))
 const AccountLedger = lazy(() => import('@/features/finance/AccountLedger'))
 const Journals = lazy(() => import('@/features/finance/Journals'))
@@ -90,10 +91,10 @@ export const ROUTES: RouteDef[] = [
   { pattern: '/docs/:type', component: DocumentList, title: (p) => docLabel(p.type, true) },
   { pattern: '/docs/:type/new', component: DocumentEditor, title: (p) => `${docLabel(p.type)} ${tr('جديد', 'new')}` },
   { pattern: '/docs/:type/:id', component: DocumentEditor, title: (p) => docLabel(p.type) },
-  { pattern: '/inventory/products', component: Products, title: () => tr('الأصناف', 'Items'), permission: ['products.view', 'stock.view'] },
+  { pattern: '/inventory/products', component: Products, title: () => tr('الأصناف', 'Items'), permission: ['products.manage', 'products.view', 'stock.view'] },
   { pattern: '/inventory/products/new', component: ProductEditor, title: () => tr('صنف جديد', 'New item'), permission: 'products.manage' },
-  { pattern: '/inventory/products/:id', component: ProductEditor, title: () => tr('صنف', 'Item'), permission: ['products.view', 'stock.view'] },
-  { pattern: '/inventory/card/:id', component: ItemCard, title: () => tr('كارت صنف', 'Item card'), permission: 'stock.view' },
+  { pattern: '/inventory/products/:id', component: ProductFile, title: () => tr('صنف', 'Item'), permission: ['products.manage', 'products.view', 'stock.view'] },
+  { pattern: '/inventory/card/:id', component: ProductFile, title: () => tr('كارت صنف', 'Item card'), permission: 'stock.view' },
   { pattern: '/inventory/stock', component: StockOnHand, title: () => tr('أرصدة المخازن', 'Stock on hand'), permission: 'stock.view' },
   { pattern: '/inventory/docs/:type', component: StockDocList, title: (p) => tr(STOCK_DOCS[p.type as keyof typeof STOCK_DOCS]?.pluralAr ?? '', STOCK_DOCS[p.type as keyof typeof STOCK_DOCS]?.pluralEn ?? '') },
   { pattern: '/inventory/docs/:type/new', component: StockDocEditor, title: (p) => tr(STOCK_DOCS[p.type as keyof typeof STOCK_DOCS]?.ar ?? '', STOCK_DOCS[p.type as keyof typeof STOCK_DOCS]?.en ?? '') },
@@ -193,7 +194,7 @@ const MODULE_MENU: MenuGroup[] = [
   },
   {
     key: 'inventory', ar: 'المخزون', en: 'Inventory', icon: Warehouse, items: [
-      { path: '/inventory/products', ar: 'الأصناف', en: 'Items', icon: Package, permission: ['products.view', 'stock.view'] },
+      { path: '/inventory/products', ar: 'الأصناف', en: 'Items', icon: Package, permission: ['products.manage', 'products.view', 'stock.view'] },
       { path: '/inventory/stock', ar: 'أرصدة المخازن', en: 'Stock on hand', icon: Boxes, permission: 'stock.view' },
       { path: '/inventory/docs/transfer', ar: 'التحويلات المخزنية', en: 'Transfers', icon: ArrowLeftRight, permission: 'stock.transfer' },
       { path: '/inventory/docs/adjustment', ar: 'التسويات', en: 'Adjustments', icon: Scale, permission: 'stock.adjust' },
@@ -229,12 +230,11 @@ const MODULE_MENU: MenuGroup[] = [
   { key: 'system', ar: 'النظام', en: 'System', icon: Settings, items: [{ path: '/settings/company', ar: 'الإعدادات', en: 'Settings', icon: Settings }] },
 ]
 
-/** All modules are normal, permission-filtered menu groups. */
-export const MENU: MenuGroup[] = [
-  MODULE_MENU.find((group) => group.key === 'home')!,
-  { key: 'customers', ar: 'العملاء', en: 'Customers', icon: Users, items: [{ path: '/parties/customers', ar: 'العملاء', en: 'Customers', icon: Users, permission: 'customers.view' }] },
-  ...['service', 'inventory', 'sales', 'purchases', 'crm', 'treasury', 'finance', 'system'].map((key) => MODULE_MENU.find((group) => group.key === key)!),
-]
+/** Shared workspace registry also powers search; legacy routes remain valid. */
+export const MENU: MenuGroup[] = AREAS.map(area => ({
+  key: area.key, ar: area.ar, en: area.en, icon: area.icon,
+  items: [...area.views, ...(area.key === 'settings' ? MODULE_MENU.find(group => group.key === 'system')!.items : [])].map(view => ({ ...view, icon: area.icon })),
+}))
 
 export function menuItemVisible(item: MenuItem, allowed: (permission: string | string[]) => boolean): boolean {
   return !item.permission || allowed(item.permission)

@@ -23,6 +23,7 @@ export default function Dashboard() {
   const { data, isLoading, error, refetch, isFetching } = useApi<any>('/reports/dashboard', undefined, { refetchInterval: 120_000 })
   if (isLoading) return <Spinner />
   if (error) return <ErrorBox error={error} onRetry={() => void refetch()} />
+  if (!data) return <Spinner />
 
   const s = data.sales
   const change = s && toNumber(s.last_month_to_date) > 0 ? ((toNumber(s.month) - toNumber(s.last_month_to_date)) / toNumber(s.last_month_to_date)) * 100 : null

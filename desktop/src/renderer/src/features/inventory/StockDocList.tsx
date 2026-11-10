@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useViewState } from '@/workspace/useViewState'
 import { Plus } from 'lucide-react'
 import { ListPage } from '@/components/ListPage'
 import { DateRange, type Range } from '@/components/DateRange'
@@ -24,9 +24,9 @@ export default function StockDocList() {
   const { params } = useTab()
   const type = params.type as keyof typeof STOCK_DOCS
   const meta = STOCK_DOCS[type]
-  const [range, setRange] = useState<Range>({ from: startOfYear(), to: today() })
-  const [status, setStatus] = useState('')
-  const [warehouse, setWarehouse] = useState<number | null>(null)
+  const [range, setRange] = useViewState<Range>('range', { from: startOfYear(), to: today() })
+  const [status, setStatus] = useViewState('status', '')
+  const [warehouse, setWarehouse] = useViewState<number | null>('warehouse', null)
   const showCost = can('inventory.view_cost')
   return (
     <ListPage
