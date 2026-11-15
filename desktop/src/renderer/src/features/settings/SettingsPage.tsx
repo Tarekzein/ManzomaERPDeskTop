@@ -1,5 +1,7 @@
 import { useWorkspace } from '@/store/workspace'
 import { CompanySettings } from './CompanySettings'
+import { MoveOnline } from './MoveOnline'
+import { CompanyWebsite } from './CompanyWebsite'
 import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
 import { LanSharing } from './LanSharing'
 import { SetupGuideCard } from '@/features/onboarding/SetupGuideCard'
@@ -19,11 +21,12 @@ import { Roles, Users } from './UsersRoles'
 import { AuditSection, BackupSection, FiscalSection, OpeningSection } from './SystemSections'
 import { ImportDialog, type ImportEntity } from './ImportDialog'
 
-interface Section { key: string; ar: string; en: string; permission?: string | string[]; group: 'company' | 'data' | 'people' | 'finance' | 'system' | 'me' }
+interface Section { key: string; ar: string; en: string; permission?: string | string[]; group: 'company' | 'data' | 'people' | 'finance' | 'system' | 'me'; when?: () => boolean }
 
 const SECTIONS: Section[] = [
   { key: 'company', ar: 'بيانات الشركة', en: 'Company', group: 'company', permission: 'settings.manage' },
   { key: 'setup', ar: 'دليل بدء العمل', en: 'Getting started', group: 'company', permission: 'settings.manage' },
+  { key: 'online', ar: 'نقل الشركة أونلاين', en: 'Move company online', group: 'company', permission: 'settings.manage', when: () => platform.capabilities.companyConversion && ['local', 'lan'].includes(useSession.getState().profile?.mode ?? '') },
   { key: 'sales', ar: 'المبيعات والضرائب', en: 'Sales & tax', group: 'company', permission: 'settings.manage' },
   { key: 'maintenance', ar: 'الصيانة والتنبيهات', en: 'Maintenance & alerts', group: 'company', permission: 'settings.manage' },
   { key: 'inventory', ar: 'المخزون', en: 'Inventory', group: 'company', permission: 'settings.manage' },
@@ -54,7 +57,7 @@ export default function SettingsPage() {
   const t = useT()
   const allowed = useCan()
   const tab = useTab()
-  const visible = SECTIONS.filter((s) => !s.permission || allowed(s.permission))
+  const visible = SECTIONS.filter((s) => (!s.permission || allowed(s.permission)) && (!s.when || s.when()))
   const current = visible.find((s) => s.key === tab.params.section) ?? visible[0]
 
   return (
@@ -84,7 +87,8 @@ export default function SettingsPage() {
 function SectionBody({ section }: { section: string }) {
   switch (section) {
     case 'setup': return <div className="grid max-w-[880px] gap-4"><p className="muted m-0">{tr('راجع بيانات الشركة والمخازن والفريق والأصناف والعملاء. يمكنك استئناف الدليل في أي وقت دون تغيير البيانات المحفوظة.', 'Review your company, warehouses, team, products and customers. Resume the guide at any time without changing saved records.')}</p><SetupGuideCard showCompleted /></div>
-    case 'company':
+    case 'online': return <MoveOnline />
+    case 'company': return <div className="grid gap-4"><CompanyWebsite /><CompanySettings section="company" /></div>
     case 'sales':
     case 'maintenance':
     case 'inventory':
@@ -95,7 +99,7 @@ function SectionBody({ section }: { section: string }) {
     case 'warehouses': return <MasterData def={RESOURCES.warehouses} />
     case 'items': return <Stack>{can('products.manage') && <><MasterData def={RESOURCES.units} /><MasterData def={RESOURCES.categories} /><MasterData def={RESOURCES.brands} /></>}{can('pricing.manage') && <MasterData def={RESOURCES['price-lists']} />}</Stack>
     case 'taxes': return <Stack>{can('taxes.manage') && <MasterData def={RESOURCES['tax-rates']} />}{can('accounts.manage') && <MasterData def={RESOURCES['cost-centers']} />}</Stack>
-    case 'crm': return <Stack>{can('crm.settings') && <><MasterData def={RESOURCES['crm-stages']} /><MasterData def={RESOURCES['crm-sources']} /><MasterData def={RESOURCES['crm-lost-reasons']} /></>}{can('customers.manage') && <MasterData def={RESOURCES.tags} />}</Stack>
+    case 'crm': return <Stack>{can('crm.settings') && <MasterData def={RESOURCES['crm-sources']} />}{can('customers.manage') && <MasterData def={RESOURCES.tags} />}</Stack>
     case 'import': return <ImportSection />
     case 'users': return <Users />
     case 'roles': return <Roles />
@@ -143,25 +147,28 @@ function DesktopSection() {
   const prefs = usePrefs((s) => s.prefs)
   const update = usePrefs((s) => s.update)
   const [printers, setPrinters] = useState<PrinterInfo[]>([])
-  useEffect(() => { if (isDesktop) platform.print.printers().then(setPrinters).catch(() => undefined) }, [])
+  const caps = platform.capabilities
+  useEffect(() => { if (caps.printerSelection) platform.print.printers().then(setPrinters).catch(() => undefined) }, [])
   if (!prefs) return <Spinner />
   const printerOptions = printers.map((p) => ({ value: p.name, label: `${p.displayName}${p.isDefault ? ` (${t('الافتراضية', 'default')})` : ''}` }))
   return (
     <div className="grid gap-4">
-      {isDesktop && <LanSharing />}
+      {caps.lanHosting ? <LanSharing /> : <Sheet title={t('مشاركة الشبكة المحلية', 'Local network sharing')} bodyClassName="p-4"><p className="muted m-0 text-[13px]">{t('استضافة شركة على شبكة المكتب أو الانضمام إليها تتم من تطبيق سطح المكتب. هذه الشركة أونلاين، فيمكن لكل موظف الدخول من أي متصفح أو من تطبيق سطح المكتب.', 'Hosting a company on the office network, or joining one, is done in the desktop application. This company is online, so staff can sign in from any browser or from the desktop application.')}</p></Sheet>}
       <Sheet title={t('المظهر واللغة', 'Look and language')} bodyClassName="grid grid-cols-2 gap-4 p-4">
         <Field label={t('اللغة', 'Language')}><Segmented value={prefs.locale} onChange={(x) => void update({ locale: x })} options={[{ value: 'ar', label: 'العربية' }, { value: 'en', label: 'English' }]} /></Field>
         <Field label={t('المظهر', 'Theme')}><Segmented value={prefs.theme} onChange={(x) => void update({ theme: x })} options={[{ value: 'light', label: t('فاتح', 'Light') }, { value: 'dark', label: t('داكن', 'Dark') }, { value: 'system', label: t('حسب النظام', 'System') }]} /></Field>
         <Field label={t('حجم العرض', 'Zoom')}><Select value={String(prefs.zoom)} onChange={(e) => void update({ zoom: Number(e.target.value) })} options={[0.9, 1, 1.1, 1.25].map((z) => ({ value: String(z), label: `${Math.round(z * 100)}%` }))} /></Field>
       </Sheet>
       <Sheet title={t('الطابعات', 'Printers')} bodyClassName="grid grid-cols-2 gap-4 p-4">
-        {!isDesktop && <p className="muted col-span-2 m-0 text-[13px]">{t('اختيار الطابعات متاح في تطبيق سطح المكتب. المتصفح يستخدم نافذة الطباعة العادية.', 'Choosing printers needs the desktop app. The browser uses its normal print dialog.')}</p>}
-        <Field label={t('طابعة الفواتير A4', 'A4 printer')}><Select value={prefs.printers.a4 ?? ''} disabled={!isDesktop} onChange={(e) => void update({ printers: { ...prefs.printers, a4: e.target.value || undefined } })} placeholder={t('الافتراضية للنظام', 'System default')} options={printerOptions} /></Field>
-        <Field label={t('طابعة الإيصالات (حراري)', 'Receipt printer (thermal)')}><Select value={prefs.printers.receipt ?? ''} disabled={!isDesktop} onChange={(e) => void update({ printers: { ...prefs.printers, receipt: e.target.value || undefined } })} placeholder={t('الافتراضية للنظام', 'System default')} options={printerOptions} /></Field>
-        <Check checked={prefs.silentReceipt} disabled={!isDesktop} onChange={(x) => void update({ silentReceipt: x })} label={t('طباعة الإيصال مباشرة بدون معاينة', 'Print receipts straight away without preview')} />
+        {!caps.printerSelection && <p className="muted col-span-2 m-0 text-[13px]">{t('يستخدم المتصفح نافذة الطباعة العادية: اختر الطابعة هناك، أو اختر «حفظ كملف PDF». اختيار الطابعات المثبتة والطباعة المباشرة بدون نافذة متاحان في تطبيق سطح المكتب.', 'The browser uses its normal print dialog: choose the printer there, or choose “Save as PDF”. Choosing installed printers and printing without a dialog are available in the desktop application.')}</p>}
+        {caps.printerSelection && <>
+        <Field label={t('طابعة الفواتير A4', 'A4 printer')}><Select value={prefs.printers.a4 ?? ''} onChange={(e) => void update({ printers: { ...prefs.printers, a4: e.target.value || undefined } })} placeholder={t('الافتراضية للنظام', 'System default')} options={printerOptions} /></Field>
+        <Field label={t('طابعة الإيصالات (حراري)', 'Receipt printer (thermal)')}><Select value={prefs.printers.receipt ?? ''} onChange={(e) => void update({ printers: { ...prefs.printers, receipt: e.target.value || undefined } })} placeholder={t('الافتراضية للنظام', 'System default')} options={printerOptions} /></Field>
+        <Check checked={prefs.silentReceipt} onChange={(x) => void update({ silentReceipt: x })} label={t('طباعة الإيصال مباشرة بدون معاينة', 'Print receipts straight away without preview')} />
         <Field label={t('عدد نسخ الإيصال', 'Receipt copies')}><NumberInput value={prefs.receiptCopies} onChange={(x) => void update({ receiptCopies: Math.max(1, Math.min(5, Math.round(x))) })} /></Field>
+        </>}
       </Sheet>
-      {isDesktop && (
+      {caps.nativeBackup && (
         <Sheet title={t('النسخ الاحتياطي التلقائي', 'Automatic backups')} bodyClassName="grid grid-cols-2 gap-4 p-4">
           <Check checked={prefs.autoBackup.enabled} onChange={(x) => void update({ autoBackup: { ...prefs.autoBackup, enabled: x } })} label={t('نسخة احتياطية يومية تلقائية', 'Daily automatic backup')} />
           <Check checked={prefs.autoBackup.onExit} onChange={(x) => void update({ autoBackup: { ...prefs.autoBackup, onExit: x } })} label={t('نسخة عند إغلاق البرنامج', 'Back up when the app closes')} />

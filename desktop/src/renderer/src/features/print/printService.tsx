@@ -112,7 +112,7 @@ export async function printElement(element: ReactElement, opts: { paper: Paper; 
     const html = await buildHtml(element, opts.paper, opts.title)
     const prefs = usePrefs.getState().prefs
     const isReceipt = opts.paper.startsWith('receipt')
-    if (opts.direct || (isReceipt && prefs?.silentReceipt && prefs.printers.receipt)) {
+    if (opts.direct || (platform.capabilities.silentPrinting && isReceipt && prefs?.silentReceipt && prefs.printers.receipt)) {
       const result = await platform.print.html({
         html,
         paper: opts.paper,

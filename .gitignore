@@ -32,3 +32,6 @@ backend/storage/framework/control-sessions/
 *.private.pem
 backend/storage/issuer-backups/
 *.mzb
+
+# Compiled browser application (npm run build:web)
+backend/public/app-assets/

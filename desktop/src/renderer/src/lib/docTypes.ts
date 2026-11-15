@@ -79,6 +79,26 @@ const STATUS: Record<string, [string, string, 'green' | 'red' | 'amber' | 'blue'
   endorsed: ['مظهّر', 'Endorsed', 'brand'],
   issued: ['صادر', 'Issued', 'blue'],
   cleared: ['منصرف', 'Cleared', 'green'],
+  // Other backend statuses (service, serials, publishing) so nothing falls back to a raw value.
+  active: ['نشط', 'Active', 'green'],
+  inactive: ['غير نشط', 'Inactive', undefined],
+  paused: ['متوقف مؤقتاً', 'Paused', 'amber'],
+  retired: ['خارج الخدمة', 'Retired', undefined],
+  scheduled: ['مجدول', 'Scheduled', 'blue'],
+  completed: ['مكتمل', 'Completed', 'green'],
+  available: ['متاح', 'Available', 'green'],
+  sold: ['مباع', 'Sold', undefined],
+  installed: ['مركّب', 'Installed', 'green'],
+  pending_installation: ['بانتظار التركيب', 'Awaiting installation', 'amber'],
+  needs_review: ['يحتاج مراجعة', 'Needs review', 'amber'],
+  failed: ['فشل', 'Failed', 'red'],
+  published: ['منشور', 'Published', 'green'],
+  ready: ['جاهز', 'Ready', 'green'],
+  not_started: ['لم يبدأ', 'Not started', undefined],
+  pending: ['معلق', 'Pending', 'amber'],
+  overdue: ['متأخر', 'Overdue', 'red'],
+  suspended: ['موقوف', 'Suspended', 'red'],
+  revoked: ['ملغى', 'Revoked', 'red'],
 }
 
 export function statusLabel(status: string | null | undefined): string {

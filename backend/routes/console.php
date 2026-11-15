@@ -20,3 +20,12 @@ Schedule::call(function () {
         DB::connection('control')->table('device_nonces')->where('expires_at', '<', now())->delete();
     }
 })->name('control-prune-nonces')->everyTenMinutes()->withoutOverlapping();
+
+Schedule::command('erp:company-migrations-purge')->hourly()->withoutOverlapping(30)
+    ->when(fn () => config('licensing.control_enabled'));
+
+Schedule::call(function () {
+    if (config('licensing.control_enabled')) {
+        DB::connection('control')->table('company_user_sessions')->where('expires_at', '<', now())->delete();
+    }
+})->name('control-prune-browser-sessions')->hourly()->withoutOverlapping();

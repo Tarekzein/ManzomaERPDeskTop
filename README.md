@@ -1,5 +1,17 @@
 # ManzomaERP Desktop
 
+## Browser access and moving companies online — 10 November 2026
+
+Online companies can also be used from a browser at `https://<server>/app/<companySlug>` with the
+same users, passwords and permissions, and a local company can be moved online once from its
+main computer (Settings → Move company online). Both are behind `ERP_WEB_ENABLED` and
+`ERP_COMPANY_CONVERSION_ENABLED` (disabled by default). Build the browser app with
+`cd desktop && npm run build:web`. See the [operating guide](docs/operations-guide.md#browser-access-and-moving-a-company-online--10-november-2026)
+and the [implementation status](docs/online-access-and-company-conversion-plan.md).
+
+يمكن استخدام الشركات الأونلاين من المتصفح بنفس المستخدمين والصلاحيات، ونقل شركة محلية أونلاين مرة واحدة
+من الكمبيوتر الرئيسي. الخاصيتان معطلتان افتراضياً؛ راجع دليل التشغيل.
+
 ## Connected workspaces — 8 November 2026
 
 The application now uses nine connected, permission-filtered business workspaces. See the bilingual [workspace operating guide and route/workflow checklist](docs/workspaces.md) for navigation, drafts, daily sales/purchasing/service flows and verification details. The [spare-parts guide](docs/spare-parts.md) documents automatic component stock deductions and returns.
@@ -117,6 +129,7 @@ npm run verify:translations
 npm run typecheck
 npm test
 npm run build
+npm run build:web
 npm run verify:ui
 ```
 

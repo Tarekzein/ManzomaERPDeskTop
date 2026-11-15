@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { ErpBridge, MenuCommand } from '../shared/types'
+import type { ConversionState, ErpBridge, MenuCommand } from '../shared/types'
 
 /**
  * The only door between the web UI and the operating system. Each method is
@@ -7,6 +7,22 @@ import type { ErpBridge, MenuCommand } from '../shared/types'
  */
 const api: ErpBridge = {
   isDesktop: true,
+  capabilities: {
+    runtime: 'desktop', deviceLicensing: true, localCompanies: true, lanHosting: true, printerSelection: true, silentPrinting: true,
+    directPdf: true, nativeBackup: true, fileSystemAccess: true, editableServer: true, drafts: 'encrypted-file', companyConversion: true,
+  },
+  conversion: {
+    preflight: () => ipcRenderer.invoke('conversion:preflight'),
+    start: (password) => ipcRenderer.invoke('conversion:start', password),
+    status: () => ipcRenderer.invoke('conversion:status'),
+    commit: () => ipcRenderer.invoke('conversion:commit'),
+    cancel: () => ipcRenderer.invoke('conversion:cancel'),
+    onProgress: (callback) => {
+      const listener = (_: unknown, state: ConversionState) => callback(state)
+      ipcRenderer.on('conversion:progress', listener)
+      return () => ipcRenderer.removeListener('conversion:progress', listener)
+    },
+  },
   licensing: {
     status: () => ipcRenderer.invoke('licensing:status'),
     request: () => ipcRenderer.invoke('licensing:request'),

@@ -52,13 +52,13 @@ class BusinessReports
         [$keyExpr, $labelExpr, $labelEnExpr, $codeExpr] = match ($dimension) {
             'day' => ['d.date', 'd.date', 'd.date', "''"],
             'month' => ['SUBSTR(d.date, 1, 7)', 'SUBSTR(d.date, 1, 7)', 'SUBSTR(d.date, 1, 7)', "''"],
-            'party' => ['pt.id', 'pt.name', 'COALESCE(pt.name_en, pt.name)', 'pt.code'],
-            'product' => ['p.id', 'p.name', 'COALESCE(p.name_en, p.name)', 'p.code'],
-            'category' => ['COALESCE(c.id, 0)', "COALESCE(c.name, '—')", "COALESCE(c.name_en, c.name, '—')", "COALESCE(c.code, '')"],
+            'party' => ['pt.id', 'pt.name', 'pt.name', 'pt.code'],
+            'product' => ['p.id', 'p.name', 'p.name', 'p.code'],
+            'category' => ['COALESCE(c.id, 0)', "COALESCE(c.name, '—')", "COALESCE(c.name, '—')", "COALESCE(c.code, '')"],
             'brand' => ['COALESCE(b.id, 0)', "COALESCE(b.name, '—')", "COALESCE(b.name, '—')", "''"],
             'salesperson' => ['COALESCE(u.id, 0)', "COALESCE(u.name, '—')", "COALESCE(u.name, '—')", "''"],
-            'warehouse' => ['COALESCE(w.id, 0)', "COALESCE(w.name, '—')", "COALESCE(w.name_en, w.name, '—')", "COALESCE(w.code, '')"],
-            'branch' => ['COALESCE(br.id, 0)', "COALESCE(br.name, '—')", "COALESCE(br.name_en, br.name, '—')", "COALESCE(br.code, '')"],
+            'warehouse' => ['COALESCE(w.id, 0)', "COALESCE(w.name, '—')", "COALESCE(w.name, '—')", "COALESCE(w.code, '')"],
+            'branch' => ['COALESCE(br.id, 0)', "COALESCE(br.name, '—')", "COALESCE(br.name, '—')", "COALESCE(br.code, '')"],
             'document' => ['d.id', 'd.number', 'd.number', 'd.type'],
         };
 

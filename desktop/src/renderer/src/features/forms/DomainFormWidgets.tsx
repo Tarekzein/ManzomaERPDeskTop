@@ -1,16 +1,61 @@
-import { useId } from 'react'
+import { useId, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { toast } from 'sonner'
+import { api } from '@/lib/api'
+import { Modal } from '@/components/Dialogs'
 import { Plus, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/query'
 import { nameOf, useT } from '@/store/prefs'
-import { useSession } from '@/store/session'
+import { can, useSession } from '@/store/session'
 import { LookupSelect, UserSelect, PartyPicker } from '@/components/Pickers'
 import { Button, Check, Field, Input, NumberInput, Select } from '@/components/ui'
 import type { FormWidgetProps, FormWidgets } from './DynamicForm'
 
+/** Create a category or brand without leaving the item form; the new entry is selected. */
+function QuickAddLookup({ kind, onCreated }: { kind: 'categories' | 'brands'; onCreated: (id: number) => void }) {
+  const t = useT()
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const label = kind === 'categories' ? t('مجموعة جديدة', 'New category') : t('علامة تجارية جديدة', 'New brand')
+  const close = () => { if (!busy) { setOpen(false); setName(''); setError(null) } }
+  const save = async (event?: React.FormEvent) => {
+    // The dialog lives inside the item form's React tree: never let its submit reach that form.
+    event?.preventDefault(); event?.stopPropagation()
+    if (!name.trim()) return setError(t('أدخل الاسم.', 'Enter a name.'))
+    setBusy(true); setError(null)
+    try {
+      const created = await api.post(`/master/${kind}`, { name: name.trim() })
+      await useSession.getState().refreshLookups()
+      onCreated(created.data.id)
+      toast.success(kind === 'categories' ? t('تمت إضافة المجموعة', 'Category added') : t('تمت إضافة العلامة التجارية', 'Brand added'))
+      setBusy(false); setOpen(false); setName(''); setError(null)
+    } catch (failure) {
+      setBusy(false)
+      setError(failure instanceof Error ? failure.message : String(failure))
+    }
+  }
+  return <>
+    <Button icon={Plus} aria-label={label} title={label} onClick={() => setOpen(true)} />
+    {open && createPortal(<Modal title={label} onClose={close} busy={busy} footer={<><Button onClick={close} disabled={busy}>{t('إلغاء', 'Cancel')}</Button><Button variant="primary" loading={busy} onClick={() => void save()}>{t('إضافة', 'Add')}</Button></>}>
+      <form onSubmit={(event) => void save(event)}>
+        <Field label={t('الاسم', 'Name')} hint={kind === 'categories' ? t('يُنشأ الكود تلقائياً.', 'The code is created automatically.') : undefined} error={error}>
+          <Input autoFocus value={name} onChange={(event) => { setName(event.target.value); setError(null) }} maxLength={120} />
+        </Field>
+      </form>
+    </Modal>, document.body)}
+  </>
+}
+
 function LookupWidget({ field, value, disabled, onChange, recordId, error, values }: FormWidgetProps) {
   const t = useT()
   const kind = { branch: 'branches', category: 'categories', price_list: 'price_lists', crm_source: 'crm_sources', product_category: 'categories', brand: 'brands', warehouse: 'warehouses', stock_warehouse: 'warehouses', stock_to: 'warehouses', stock_category: 'categories', default_warehouse: 'warehouses', cash_account: 'cash_accounts' }[field.widget ?? ''] as 'branches' | 'categories' | 'price_lists' | 'crm_sources' | 'brands' | 'warehouses' | 'cash_accounts'
-  return <Field label={t(field.label_ar, field.label_en)} error={error}><LookupSelect kind={kind} value={value == null || value === '' ? null : Number(value)} disabled={disabled} filter={field.widget === 'category' ? (row) => row.id !== recordId : field.widget === 'default_warehouse' ? row => !row.is_transit : field.widget === 'stock_to' ? row => row.id !== Number(values['core.warehouse_id']) : undefined} onChange={onChange} /></Field>
+  const select = <LookupSelect kind={kind} value={value == null || value === '' ? null : Number(value)} disabled={disabled} filter={field.widget === 'category' ? (row) => row.id !== recordId : field.widget === 'default_warehouse' ? row => !row.is_transit : field.widget === 'stock_to' ? row => row.id !== Number(values['core.warehouse_id']) : undefined} onChange={onChange} />
+  const quickAdd = !disabled && (field.widget === 'product_category' || field.widget === 'brand') && can('products.manage')
+  return <Field label={t(field.label_ar, field.label_en)} error={error}>{quickAdd
+    ? <div className="flex items-stretch gap-2"><div className="min-w-0 flex-1">{select}</div><QuickAddLookup kind={kind as 'categories' | 'brands'} onCreated={onChange} /></div>
+    : select}</Field>
 }
 function UserWidget({ field, value, disabled, onChange, error }: FormWidgetProps) {
   const t = useT()

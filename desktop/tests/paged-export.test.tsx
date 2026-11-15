@@ -31,8 +31,9 @@ describe('Complete paged exports', () => {
   })
   it('exports linked service identity and translated status while escaping spreadsheet formulas', () => {
     usePrefs.setState({ locale: 'en' })
-    const row = { id: 7, status: 'scheduled', scheduled_start: '2026-10-28T07:00:00Z', request: { party: { name: 'أسرة', name_en: '=Household', mobile: '01012345678' }, unit: { unit_code: 'WF-7', product: { name_en: 'RO filter' } }, description: 'Kitchen visit' }, technician: { name: 'Ali' } }
+    const row = { id: 7, status: 'scheduled', scheduled_start: '2026-10-28T07:00:00Z', request: { party: { name: '=Household', name_en: 'Legacy English name', mobile: '01012345678' }, unit: { unit_code: 'WF-7', product: { name: 'RO filter' } }, description: 'Kitchen visit' }, technician: { name: 'Ali' } }
     const csv = toCsv([row], serviceCsv('visits', (_ar, en) => en))
-    expect(csv).toContain("'=Household"); expect(csv).toContain('WF-7'); expect(csv).toContain('Scheduled'); expect(csv).toContain('Appointment start — UTC'); expect(csv).toContain('2026-10-28T07:00:00Z')
+    // One stored name is exported in every language; a legacy English name is never used.
+    expect(csv).toContain("'=Household"); expect(csv).not.toContain('Legacy English name'); expect(csv).toContain('WF-7'); expect(csv).toContain('Scheduled'); expect(csv).toContain('Appointment start — UTC'); expect(csv).toContain('2026-10-28T07:00:00Z')
   })
 })

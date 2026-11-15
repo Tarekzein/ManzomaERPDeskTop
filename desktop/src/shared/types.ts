@@ -114,7 +114,67 @@ export interface LicenseStatus {
   assignment?: { id: string; name: string; mode: 'online' | 'offline'; host_device_id?: string | null } | null;
 }
 
+/**
+ * What the current runtime can do. The UI hides or explains anything that is
+ * unavailable instead of offering a button that would fake success.
+ */
+export interface RuntimeCapabilities {
+  runtime: 'desktop' | 'browser'
+  /** Activate this device, hold a signed certificate and sign API requests. */
+  deviceLicensing: boolean
+  /** Create, import or open company files stored on this computer. */
+  localCompanies: boolean
+  /** Share a local company with office computers, or join one. */
+  lanHosting: boolean
+  /** Choose installed printers and print silently without a dialog. */
+  printerSelection: boolean
+  silentPrinting: boolean
+  /** Write a PDF file directly; browsers use the print dialog's "Save as PDF". */
+  directPdf: boolean
+  /** Native backup export/restore of a local company file. */
+  nativeBackup: boolean
+  /** Choose any local folder or path. Browsers only download and upload files. */
+  fileSystemAccess: boolean
+  /** The backend address can be edited; production browsers always use their own origin. */
+  editableServer: boolean
+  /** Where recoverable drafts are kept. */
+  drafts: 'encrypted-file' | 'indexeddb' | 'memory'
+  /** Convert a local company to an online company (main desktop only). */
+  companyConversion: boolean
+}
+
+export interface ConversionState {
+  operationId: string
+  companyId: string
+  state: 'preflight' | 'frozen' | 'uploading' | 'importing' | 'validating' | 'ready_to_commit' | 'committing' | 'committed' | 'failed' | 'cancelled'
+  phase?: 'freeze' | 'backup' | 'upload' | 'import' | 'validate' | 'commit' | 'reconnect'
+  progress?: { uploadedBytes?: number; totalBytes?: number; tables?: number; tablesDone?: number; message?: string }
+  validation?: { ok: boolean; checks: { key: string; ok: boolean; source?: string | number; destination?: string | number; detail?: string }[] } | null
+  destination?: { slug: string; url: string; serverUrl: string }
+  failure?: { phase?: string; code?: string; message?: string } | null
+  archivePath?: string
+  updatedAt: string
+}
+
+export interface ConversionPreflight {
+  ok: boolean
+  destination?: { slug: string; url: string; serverUrl: string }
+  estimatedBytes?: number
+  limits?: { chunkBytes: number; maxBytes: number }
+  blockers: { code: string; message: string }[]
+  unsavedWork?: boolean
+}
+
 export interface ErpBridge {
+  capabilities: RuntimeCapabilities
+  conversion: {
+    preflight(): Promise<ConversionPreflight>
+    start(password: string): Promise<ConversionState>
+    status(): Promise<ConversionState | null>
+    commit(): Promise<ConversionState>
+    cancel(): Promise<ConversionState | null>
+    onProgress(callback: (state: ConversionState) => void): () => void
+  }
   licensing: {
     status(): Promise<LicenseStatus>
     request(): Promise<string>
@@ -123,7 +183,7 @@ export interface ErpBridge {
     refresh(): Promise<LicenseStatus>
     headers(method: string, path: string): Promise<Record<string, string>>
   }
-  isDesktop: true
+  isDesktop: boolean
   app: {
     info(): Promise<{ version: string; platform: string; isDev: boolean; userData: string; electron: string }>
     diagnostics(): Promise<Record<string, unknown>>

@@ -283,6 +283,46 @@ export const licensing = {
     if (authority(profile.serverUrl!) !== authority(c.issuer) || !c.online_companies.includes(profile.company || 'default')) throw new Error('Company is not licensed.')
     return signHeaders(method,path,profile.company ?? '')
   },
+  /** Signed JSON request from this device to its license authority (company conversion endpoints). */
+  async authorityRequest<T = any>(method: string, path: string, body?: unknown, timeout = 30000): Promise<T> {
+    const c = claims(true), issuer = authority(c.issuer)
+    const response = await fetch(issuer+path,{method,headers:{'X-Locale':store.prefs().locale,Accept:'application/json',...(body === undefined ? {} : {'Content-Type':'application/json'}),...signHeaders(method,path)},body:body === undefined ? undefined : JSON.stringify(body),signal:AbortSignal.timeout(timeout),redirect:'error'})
+    let data: any = null
+    try { data = await response.json() } catch { /* Non-JSON error page. */ }
+    if (!response.ok) {
+      const error = new Error(Object.values((data?.errors ?? {}) as Record<string,string[]>)[0]?.[0] ?? data?.message ?? httpErrorMessage(response.status, store.prefs().locale)) as Error & { status?: number; data?: unknown }
+      error.status = response.status; error.data = data
+      throw error
+    }
+    return data as T
+  },
+  /** Resumable conversion upload: one checksummed binary chunk. */
+  async uploadChunk(path: string, chunk: Buffer, sha256: string): Promise<void> {
+    const c = claims(true), issuer = authority(c.issuer)
+    const response = await fetch(issuer+path,{method:'PUT',headers:{Accept:'application/json','Content-Type':'application/octet-stream','X-Chunk-Sha256':sha256,'X-Locale':store.prefs().locale,...signHeaders('PUT',path)},body:new Uint8Array(chunk),signal:AbortSignal.timeout(120000),redirect:'error'})
+    if (!response.ok) { let message = httpErrorMessage(response.status, store.prefs().locale); try { message = (await response.json()).message ?? message } catch { /* keep */ } throw Object.assign(new Error(message), { status: response.status }) }
+  },
+  /** Install a certificate returned by a conversion commit (same issuer checks as activation). */
+  acceptCertificate(envelope: LicenseEnvelope): void { const c = claims(true); accept(envelope, c.issuer) },
+  context(): { deviceId: string; issuer: string; mode: LicenseClaims['mode']; assignment: LicenseClaims['company_assignment'] } {
+    const c = claims(true)
+    return { deviceId: c.device_id, issuer: authority(c.issuer), mode: c.mode, assignment: c.company_assignment }
+  },
+  /**
+   * Staff and main computers discover a completed conversion from their (refreshed) certificate:
+   * a local or LAN profile whose company is now assigned online is replaced with the server company.
+   */
+  async discoverConversion(profile: CompanyProfile, refresh = true): Promise<CompanyProfile | null> {
+    if (!required() || profile.mode === 'server') return null
+    if (refresh) {
+      // A short, best-effort refresh: offline LAN work continues on the signed certificate.
+      try { const c = claims(true), issuer = authority(c.issuer); accept((await postResult(issuer+'/api/licensing/refresh',{},signHeaders('POST','/api/licensing/refresh'),3000)).certificate,issuer) } catch { /* keep current certificate */ }
+    }
+    const c = claims(true), assigned = c.company_assignment
+    const companyKey = profile.mode === 'lan' ? profile.company : profile.id
+    if (!assigned || assigned.mode !== 'online' || !companyKey || assigned.id !== 'company_'+companyKey.replace(/-/g,'').toLowerCase()) return null
+    return { id: randomUUID(), name: assigned.name || profile.name, mode: 'server', serverUrl: authority(c.issuer), company: assigned.id, createdAt: new Date().toISOString() }
+  },
   serverHeaders(url: string): Record<string,string> { if (!required()) return {}; const c = claims(); if (authority(url) !== authority(c.issuer)) throw new Error('Connect to the licensed server.'); return signHeaders('GET','/api/system/companies') },
   localEnvironment(profileId: string): NodeJS.ProcessEnv {
     if (!required()) return {ERP_CONTROL_ENABLED:'false',ERP_LICENSE_ENFORCE:'false'}

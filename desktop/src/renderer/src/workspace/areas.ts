@@ -7,9 +7,9 @@ const v = (path: string, ar: string, en: string, permission?: string | string[],
 
 export const AREAS: Area[] = [
   { key: 'today', ar: 'اليوم', en: 'Today', hintAr: 'مهامك والخطوة التالية', hintEn: 'Your tasks and next steps', icon: LayoutDashboard, views: [v('/dashboard', 'اليوم', 'Today')] },
-  { key: 'customers', ar: 'العملاء', en: 'Customers', hintAr: 'العملاء والتواصل والفرص', hintEn: 'People, follow-ups and opportunities', icon: Users, views: [
+  { key: 'customers', ar: 'العملاء', en: 'Customers', hintAr: 'العملاء والمتابعة والتواصل', hintEn: 'Customers, follow-ups and contacts', icon: Users, views: [
     v('/parties/customers', 'العملاء', 'Customers', 'customers.view'), v('/crm/leads', 'عملاء محتملون', 'Potential customers', 'crm.view'),
-    v('/crm/agenda', 'المهام والمواعيد', 'Tasks & agenda', 'crm.view'), v('/crm/pipeline', 'فرص البيع', 'Sales opportunities', 'crm.view'), v('/crm/activities', 'سجل التواصل', 'Contact history', 'crm.view'),
+    v('/crm/agenda', 'المهام والمواعيد', 'Tasks & agenda', 'crm.view'), v('/crm/activities', 'سجل التواصل', 'Contact history', 'crm.view'),
   ] },
   { key: 'sales', ar: 'المبيعات', en: 'Sales', hintAr: 'بيع وفواتير ومرتجعات', hintEn: 'Sell, invoice and return', icon: ReceiptText, views: [
     v('/docs/sales_invoice', 'الفواتير', 'Invoices', ['sales.invoices', 'sales.reports']), v('/docs/sales_order', 'أوامر البيع', 'Orders', 'sales.orders'),
@@ -53,6 +53,8 @@ export const AREAS: Area[] = [
 export function allowedView(view: AreaView, allowed: (p: string | string[]) => boolean): boolean { return !view.permission || allowed(view.permission) }
 export function normalizePath(path: string): string {
   if (path.split('?')[0] === '/advanced') return path.replace('/advanced', '/dashboard')
+  // Sales opportunities were removed; saved tabs open the customer list instead.
+  if (path.split('?')[0] === '/crm/pipeline') return '/parties/customers'
   if (path.startsWith('/advanced/overview')) return path.replace('/advanced/overview', '/reports/overview')
   return path
 }

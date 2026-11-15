@@ -15,7 +15,7 @@ function Company() {
     <div className="co" style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
       {logo && setting<boolean>('print.show_logo', true) !== false && <img src={logo} alt="" style={{ width: 56, height: 56, objectFit: 'contain' }} />}
       <div>
-        <h1>{tr(setting('company.name', ''), setting('company.name_en', '') || setting('company.name', ''))}</h1>
+        <h1>{setting('company.name', '')}</h1>
         {setting('company.address') && <div className="muted">{setting('company.address')}</div>}
         <div className="muted">
           {setting('company.phone') && <span>{tr('ت: ', 'Tel: ')}<span className="num">{setting('company.phone')}</span> </span>}
@@ -124,7 +124,7 @@ export function Receipt({ doc, cash }: { doc: any; cash?: { tendered?: number } 
   const change = cash?.tendered ? Math.max(0, cash.tendered - toNumber(doc.total)) : 0
   return (
     <div className="receipt">
-      <h3 style={{ fontSize: 14 }}>{tr(setting('company.name', ''), setting('company.name_en', '') || setting('company.name', ''))}</h3>
+      <h3 style={{ fontSize: 14 }}>{setting('company.name', '')}</h3>
       {setting('print.receipt_header') && <div>{setting('print.receipt_header')}</div>}
       {setting('company.tax_number') && <div className="num">{tr('ر.ض: ', 'Tax: ')}{setting('company.tax_number')}</div>}
       <div className="line" />

@@ -42,6 +42,12 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+
+        // Company users signed in through the browser (central, company-bound sessions).
+        'company' => [
+            'driver' => 'company-session',
+            'provider' => 'users',
+        ],
     ],
 
     /*

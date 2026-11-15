@@ -18,10 +18,15 @@ interface ApiConfig {
   token: string | null
   company?: string
   locale: string
+  /** desktop: bearer token + signed device headers. browser: HttpOnly session cookie + CSRF token. */
+  mode: 'desktop' | 'browser'
+  csrf?: string | null
   onUnauthorized?: () => void
 }
 
-const config: ApiConfig = { baseUrl: '', token: null, locale: 'ar' }
+const config: ApiConfig = { baseUrl: '', token: null, locale: 'ar', mode: 'desktop' }
+
+const authenticated = () => config.mode === 'browser' ? Boolean(config.csrf) : Boolean(config.token)
 
 export function configureApi(patch: Partial<ApiConfig>): void {
   Object.assign(config, patch)
@@ -42,6 +47,12 @@ function qs(query?: Query): string {
 async function headers(json = true, method = 'GET', path = '/api/unknown'): Promise<Record<string, string>> {
   const h: Record<string, string> = { Accept: 'application/json', 'X-Locale': config.locale }
   if (json) h['Content-Type'] = 'application/json'
+  if (config.mode === 'browser') {
+    // The company is in the URL; the session is an HttpOnly cookie the page never reads.
+    h['X-Requested-With'] = 'XMLHttpRequest'
+    if (config.csrf && !['GET', 'HEAD'].includes(method.toUpperCase())) h['X-CSRF-Token'] = config.csrf
+    return h
+  }
   if (config.token) h.Authorization = `Bearer ${config.token}`
   if (config.company) h['X-Company'] = config.company
   return { ...h, ...await platform.licensing.headers(method, path) }
@@ -55,11 +66,12 @@ async function request<T>(method: string, path: string, query?: Query, body?: un
       method,
       headers: { ...signedHeaders, ...extraHeaders },
       body: body !== undefined ? JSON.stringify(body) : undefined,
+      credentials: config.mode === 'browser' ? 'same-origin' : undefined,
     })
   } catch {
     throw new ApiError(config.locale === 'ar' ? 'تعذر الاتصال بالخادم. تأكد من تشغيله ومن الشبكة.' : 'Cannot reach the server. Check that it is running and the network is up.', 0, 'network')
   }
-  if (response.status === 401 && config.token) config.onUnauthorized?.()
+  if ((response.status === 401 || (response.status === 419 && config.mode === 'browser')) && authenticated()) config.onUnauthorized?.()
   return readResponse(response) as Promise<T>
 }
 
@@ -83,9 +95,9 @@ export const api = {
   upload: async (path: string, data: FormData): Promise<any> => {
     const signedHeaders = await headers(false, 'POST', `/api${path}`)
     let response: Response
-    try { response = await fetch(`${config.baseUrl}/api${path}`, { method: 'POST', headers: signedHeaders, body: data }) }
+    try { response = await fetch(`${config.baseUrl}/api${path}`, { method: 'POST', headers: signedHeaders, body: data, credentials: config.mode === 'browser' ? 'same-origin' : undefined }) }
     catch { throw new ApiError('Cannot reach the server. Check your connection and try again.', 0, 'network') }
-    if (response.status === 401 && config.token) config.onUnauthorized?.()
+    if (response.status === 401 && authenticated()) config.onUnauthorized?.()
     return readResponse(response)
   },
   postOnce: <T = any>(path: string, body: unknown, key: string) => request<T>('POST', path, undefined, body, { 'Idempotency-Key': key }),
@@ -97,9 +109,9 @@ export const api = {
   async download(path: string, query?: Query): Promise<Blob> {
     const signedHeaders = await headers(false, 'GET', `/api${path}`)
     let response: Response
-    try { response = await fetch(`${config.baseUrl}/api${path}${qs(query)}`, { headers: signedHeaders }) }
+    try { response = await fetch(`${config.baseUrl}/api${path}${qs(query)}`, { headers: signedHeaders, credentials: config.mode === 'browser' ? 'same-origin' : undefined }) }
     catch { throw new ApiError('Cannot reach the server. Check your connection and try again.', 0, 'network') }
-    if (response.status === 401 && config.token) config.onUnauthorized?.()
+    if (response.status === 401 && authenticated()) config.onUnauthorized?.()
     if (!response.ok) await readResponse(response)
     return response.blob()
   },

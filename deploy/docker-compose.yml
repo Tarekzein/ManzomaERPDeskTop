@@ -50,6 +50,14 @@ services:
       app:
         condition: service_healthy
 
+  # Offline-to-online company conversions (durable, lease-based; safe to restart).
+  conversion-worker:
+    <<: *backend
+    entrypoint: ["php", "artisan", "erp:company-migrations-work"]
+    depends_on:
+      app:
+        condition: service_healthy
+
   web:
     image: nginx:1.27-alpine
     ports:

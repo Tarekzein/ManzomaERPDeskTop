@@ -18,6 +18,35 @@ return [
 
     'backup_path' => env('ERP_BACKUP_PATH', storage_path('backups')),
 
+    // Set by the desktop while this local company is being moved online: ordinary writes are refused.
+    'frozen' => (bool) env('ERP_COMPANY_FROZEN', false),
+
+    /*
+    | Browser access: /app/{companySlug} serves the same renderer and company
+    | APIs as the desktop. Company-user sessions are stored centrally on the
+    | control connection; they are separate from licensing administrators.
+    */
+    'web' => [
+        'enabled' => (bool) env('ERP_WEB_ENABLED', false),
+        'session_minutes' => (int) env('ERP_WEB_SESSION_MINUTES', 480),
+        'idle_minutes' => (int) env('ERP_WEB_IDLE_MINUTES', 120),
+        'assets_path' => env('ERP_WEB_ASSETS_PATH', public_path('app-assets')),
+    ],
+
+    /*
+    | One-time offline-to-online company conversion (main desktop uploads a
+    | verified snapshot; a durable worker imports it into a fresh database).
+    */
+    'conversion' => [
+        'enabled' => (bool) env('ERP_COMPANY_CONVERSION_ENABLED', false),
+        'chunk_bytes' => (int) env('ERP_CONVERSION_CHUNK_BYTES', 4 * 1024 * 1024),
+        'max_bytes' => (int) env('ERP_CONVERSION_MAX_BYTES', 10 * 1024 * 1024 * 1024),
+        'storage_path' => env('ERP_CONVERSION_STORAGE', storage_path('app/private/company-migrations')),
+        'lease_minutes' => (int) env('ERP_CONVERSION_LEASE_MINUTES', 10),
+        'worker_heartbeat_seconds' => (int) env('ERP_CONVERSION_WORKER_HEARTBEAT', 120),
+        'purge_hours' => 24,
+    ],
+
     /*
     | Document numbering. Codes for master data have no period; documents are
     | numbered per year: SI-2026-000001.
@@ -45,6 +74,7 @@ return [
         'supplier' => 'S',
         'party' => 'A',
         'product' => 'P',
+        'category' => 'G',
     ],
 
     /*

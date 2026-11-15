@@ -15,6 +15,7 @@ import { listPrinters, printHtml, saveHtmlAsPdf } from './printing'
 import { store } from './store'
 import { log } from './log'
 import { lanHost } from './lanHost'
+import { conversion, isConverted, isFrozen, readMarker } from './companyConversion'
 
 // Translate native failures at the IPC boundary too, including callers that use toast messages.
 function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
@@ -136,6 +137,46 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     return licensing.invitation(url,host.profile,lanHost.certificateFingerprint(host.profile.id))
   })
 
+  // ── Move a local company online (main computer, company administrator) ──
+  const requireCompanyAdmin = async () => {
+    if (!activeProfile || activeProfile.mode !== 'local') throw new Error('Only the main computer can move this company online. Open the company on its main computer.')
+    const current = backend.current(), token = await store.token(activeProfile.id)
+    if (!current.baseUrl || !token) throw new Error('Sign in as a company administrator to move the company online.')
+    const response = await fetch(current.baseUrl+'/api/auth/me',{headers:{Authorization:'Bearer '+token,Accept:'application/json'}})
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok || !result.user?.is_admin) throw new Error('Only a company administrator can move the company online.')
+    return { profile: activeProfile, baseUrl: current.baseUrl, token }
+  }
+  const restartFrozen = async () => { if (activeProfile?.mode === 'local') await backend.restart(activeProfile) }
+  conversion.onProgress((state) => win()?.webContents.send('conversion:progress', state))
+  handle('conversion:preflight', async () => { licensing.assertVerified(); await requireCompanyAdmin(); return conversion.preflight(activeProfile) })
+  handle('conversion:status', () => conversion.status(activeProfile))
+  handle('conversion:start', async (_event, password: string) => {
+    licensing.assertVerified()
+    const admin = await requireCompanyAdmin()
+    // Recent password verification for this administrator.
+    const verified = await fetch(admin.baseUrl+'/api/auth/verify-password',{method:'POST',headers:{Authorization:'Bearer '+admin.token,Accept:'application/json','Content-Type':'application/json'},body:JSON.stringify({password:String(password ?? '')})})
+    if (!verified.ok) throw new Error('The password is incorrect.')
+    const profile = admin.profile
+    void conversion.start(profile, restartFrozen).catch((error) => {
+      log('conversion', 'move online stopped', error instanceof Error ? error.stack : String(error))
+      const marker = readMarker(profile.id)
+      win()?.webContents.send('conversion:progress', { ...(marker ?? { operationId: 'unknown', companyId: profile.id, state: 'frozen' }), failure: { phase: marker?.phase, code: 'interrupted', message: userErrorMessage(error, store.prefs().locale) }, updatedAt: new Date().toISOString() })
+    })
+    return readMarker(profile.id) ?? { operationId: 'pending', companyId: profile.id, state: 'preflight', updatedAt: new Date().toISOString() }
+  })
+  handle('conversion:commit', async () => {
+    licensing.assertVerified()
+    const admin = await requireCompanyAdmin()
+    return conversion.commit(admin.profile, async (server) => {
+      await backend.stop()
+      store.removeProfile(admin.profile.id)
+      store.upsertProfile(server)
+      activeProfile = null
+    })
+  })
+  handle('conversion:cancel', async () => { await requireCompanyAdmin(); return conversion.cancel(activeProfile, restartFrozen) })
+
   handle('profiles:remove', async (_e, id: string) => {
     const profile = store.profile(id)
     if (!profile) return
@@ -208,8 +249,17 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   })
 
   handle('profiles:open', async (_e, id: string) => {
-    const profile = store.profile(id)
+    let profile = store.profile(id)
     if (!profile) throw new Error('Unknown company')
+    // A company moved online is never reopened as a writable local copy; staff discover the move too.
+    const moved = profile.mode !== 'server' ? await licensing.discoverConversion(profile, profile.mode === 'lan' || Boolean(readMarker(profile.id))) : null
+    if (moved) {
+      if (profile.mode === 'local' && activeProfile?.id === profile.id) await backend.stop()
+      store.removeProfile(profile.id)
+      profile = store.upsertProfile(moved)
+    } else if (profile.mode === 'local' && isConverted(profile.id)) {
+      throw new Error('This company has moved online. Its local files are kept only as a recovery archive. Refresh the license while connected to open the online company.')
+    }
     await licensing.open(profile)
     let baseUrl: string
     if (profile.mode === 'local') {
@@ -255,6 +305,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle('backup:export', () => (activeProfile ? exportBackup(win(), activeProfile) : { ok: false, error: 'No company open' }))
   handle('backup:restore', async () => {
     if (!activeProfile || activeProfile.mode !== 'local') return { ok: false, error: 'Restore is available for local companies.' }
+    if (isFrozen(activeProfile.id)) return { ok: false, error: 'This company is being moved online or has moved online. Restoring a backup here is not allowed.' }
     const result = await restoreBackup(win(), activeProfile)
     if (result.ok) await backend.start(activeProfile)
     return result

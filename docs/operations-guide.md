@@ -6,6 +6,159 @@ For the redesigned navigation, draft recovery and daily workflows, see the bilin
 Current guide, 3 November 2026. The implementation backlog lives only in
 [water-filter-adaptation-plan.md](water-filter-adaptation-plan.md).
 
+## Browser access and moving a company online — 10 November 2026
+
+Both capabilities are released behind flags that start **disabled**: `ERP_WEB_ENABLED` and
+`ERP_COMPANY_CONVERSION_ENABLED`. Deploy in this order and never test against production
+customer data: backend code → `php artisan erp:control-migrate` (adds `company_user_sessions`,
+`company_migrations`, `control_heartbeats`) → web assets → conversion worker → enable browser
+access for a test company → only then enable conversion.
+
+### Web deployment
+
+1. Build the browser application: `cd desktop && npm ci && npm run build:web`. Output goes to
+   `backend/public/app-assets/` (or `ERP_WEB_OUT_DIR`). The desktop build is unchanged.
+2. Serve the backend over HTTPS only. In production the browser routes refuse plain HTTP; behind
+   a TLS-terminating proxy set `TRUSTED_PROXIES` so cookies are marked `Secure`.
+3. URLs on the backend origin: `/app` (enter a company code or link — there is no public list of
+   companies), `/app/{companySlug}` (branded login and the full ERP), `/app/{companySlug}/api/*`
+   (browser API, same controllers as desktop `/api/*`), `/app-assets/*` (static assets),
+   `/control` (licensing administration). Desktop `/api/*` is unchanged.
+4. nginx: `deploy/nginx.conf` serves `/app-assets/` statically with immutable caching for hashed
+   files and keeps `client_max_body_size` above the 4 MiB conversion chunk size.
+5. Set `ERP_WEB_ENABLED=true`. The company website link is `https://<server>/app/<companySlug>`
+   (shown in Settings → Company for online companies).
+
+### Browser security model
+
+- Company users sign in with their existing ERP user name and password. Browsers never activate
+  a device and never consume desktop device slots; desktop installations still need activation
+  and signed device proofs.
+- Sessions are stored centrally (control database), bound to one company and one user, and kept
+  in an HttpOnly, `SameSite=Strict` cookie scoped to `/app/{companySlug}`. No authentication
+  token is ever written to localStorage or sessionStorage. Writes need the session's CSRF token
+  and a same-origin request.
+- Every request re-checks: the URL company exists and is committed, its license is active,
+  unexpired and permits online use, the user is active and the password has not changed. Logout,
+  disabling a user and changing a password end the relevant sessions. Licensing administrators
+  (`/control`) and company users use separate guards and sessions.
+- Different companies can be open in different tabs of one browser without sharing sessions,
+  cached data or drafts.
+
+### Desktop vs browser capabilities
+
+| Capability | Desktop | Browser |
+| --- | --- | --- |
+| ERP reads/writes, uploads, CSV import/export, attachments, reports | Yes | Yes |
+| Printing | Installed printers, silent receipts, direct PDF | Browser print dialog; choose "Save as PDF" |
+| Backups | Local backup export/restore (local companies) | Create and download server backups; restore is done by the server administrator |
+| Local companies, LAN hosting/joining, device activation, backend address | Yes | Not shown |
+| Recoverable drafts | Encrypted files (OS keychain) | IndexedDB per company and user; a visible warning when storage fails |
+| Connection loss | Drafts kept; nothing queued | Drafts kept; financial transactions are never queued silently |
+
+### Moving a local company online (main computer)
+
+Prerequisites: the license must be **hybrid** (an offline-only license shows an instruction to ask
+the licensing administrator to change it), the server must run multi-company MySQL/MariaDB with
+`php artisan erp:company-migrations-work` (the `conversion-worker` service in
+`deploy/docker-compose.yml`), and the desktop must be the activated main computer that owns the
+company. Conversion reuses the company's existing allocation, including on a one-company license.
+
+1. Settings → Move company online → Check readiness. The check shows the destination website,
+   data size, limits (4 MiB chunks, 10 GiB) and any blockers (license, schema version, storage,
+   worker, unsaved work).
+2. Confirm and re-enter the administrator password. The company is **frozen**: a marker outside
+   the company database restarts the local server read-only, stops automation and LAN sharing,
+   and survives restarts. LAN staff can read but not write.
+3. A consistent snapshot with verified attachments is taken and kept on the main computer
+   (`companies/<id>/conversion/recovery-*.zip`); the original company files are never removed.
+4. The snapshot uploads in resumable checksummed chunks. The server worker creates a fresh,
+   unpublished database with the application migrations (no business seeding), transfers the data
+   with explicit type handling, rebases attachments and reconciles: per-table row counts and
+   content fingerprints, relationships, attachment checksums, trial balance, journals, account,
+   customer/supplier and treasury balances, stock quantities and valuation, document sequences.
+5. When every check passes, the administrator commits. The same license allocation moves online,
+   the license revision increases, and the main computer signs in to the online company.
+   Staff desktops and LAN profiles switch to the online company the next time they open it.
+
+### Recovery
+
+- **Upload or app interrupted:** reopen the company and resume from Move company online; received
+  chunks are kept.
+- **Worker stopped:** the next worker resumes the operation after its lease expires
+  (`ERP_CONVERSION_LEASE_MINUTES`).
+- **Failed import or reconciliation:** nothing is published. The Company moves online page in
+  `/control` shows the reason and the failing checks; use Retry, or Cancel to drop the
+  unpublished copy. The main computer reopens its local company only after the server confirms
+  the cancellation.
+- **Commit response lost:** the company stays frozen; the desktop asks the server for the outcome.
+  `erp:company-migrations-purge` (hourly) also completes or rolls back interrupted commits.
+- Temporary uploads are purged 24 hours after completion; the local recovery archive is kept.
+- After commit the local copy can never be reopened as a writable company, and restoring a backup
+  or importing it on that device is refused while the marker exists.
+
+### Verified limitations
+
+- There is no synchronization between local and online copies and no automatic offline fallback.
+- Offline certificates already issued to disconnected computers cannot be revoked remotely before
+  they expire. The supported conversion relies on pausing the main computer; a separately copied
+  offline company is not stopped instantly. Converted allocations keep their offline reservation
+  until the last signed expiry.
+- Sign-in records made while a company is frozen (last-login time, sign-in audit) are not carried
+  to the server copy.
+- The default test run uses SQLite. Run the whole suite on MySQL/MariaDB (including conversion,
+  concurrent-commit and licensing concurrency tests) against disposable databases only:
+
+  ```bash
+  DB_CONNECTION=mysql DB_DATABASE=erp_conversion_verify_base \
+  CONVERSION_TEST_MYSQL=true CONVERSION_TEST_PREFIX=erp_conversion_verify_ \
+  CONTROL_TEST_MYSQL=true CONTROL_TEST_DATABASE=erp_license_verification_control \
+  vendor/bin/phpunit
+  ```
+
+  Create the two empty databases first. The tests refuse any database name without these prefixes.
+
+### Local demo data for testing (never in production)
+
+With `ERP_MULTI_COMPANY=true`, a dedicated `ERP_COMPANY_DB_PREFIX` (for example `erp_desktop_`),
+MySQL and both release flags enabled, run:
+
+```bash
+php artisan erp:demo-online          # add demo data (prints links, users and activation keys)
+php artisan erp:demo-online --fresh  # remove only previous demo data, then recreate it
+php artisan serve                    # http://127.0.0.1:8000
+php artisan erp:company-migrations-work   # needed for moving a desktop company online
+```
+
+It creates: `demo_filters` (full demo business data; owner `Demo-Owner-1`, staff users and a
+technician with password `password`), `demo_second` (same owner user name, different password,
+for tenant-isolation checks), a company already moved online through the real conversion pipeline,
+a failed move for trying Retry/Cancel in `/control`, and activation keys for a hybrid license
+(create a local company, then move it online) and an offline-only license (shows the blocker).
+Everything is labelled `[manzoma-demo]` in the license notes; `--fresh` deletes only those
+licenses and the `demo_*`/`company_*` databases they own.
+
+نسخة عربية مختصرة: الأمر `php artisan erp:demo-online` ينشئ بيانات تجريبية محلية فقط (شركتان
+أونلاين، وشركة منقولة أونلاين، ونقل متعثر، ومفاتيح تفعيل لترخيص مختلط وآخر محلي فقط). الخيار
+`--fresh` يحذف البيانات التجريبية الموسومة فقط.
+
+### الدخول من المتصفح ونقل الشركة أونلاين
+
+- الخاصيتان معطلتان افتراضياً (`ERP_WEB_ENABLED` و`ERP_COMPANY_CONVERSION_ENABLED`). انشر الخادم ثم
+  شغّل `php artisan erp:control-migrate` ثم ملفات الويب (`npm run build:web`) ثم خدمة النقل، وفعّل
+  المتصفح لشركة تجريبية قبل تفعيل النقل.
+- يدخل المستخدمون من `https://<الخادم>/app/<رمز الشركة>` بنفس اسم المستخدم وكلمة المرور
+  والصلاحيات. لا يفعّل المتصفح جهازاً ولا يستهلك أجهزة الترخيص. الجلسة في ملف تعريف مقيد بالشركة
+  ولا تُحفظ أي رموز دخول في تخزين المتصفح.
+- الطباعة من المتصفح عبر نافذة الطباعة (اختر «حفظ كملف PDF»). اختيار الطابعات والطباعة المباشرة
+  والشركات المحلية والشبكة المحلية واسترجاع النسخ متاحة في تطبيق سطح المكتب فقط.
+- النقل أونلاين يتم مرة واحدة من الكمبيوتر الرئيسي: الإعدادات ← نقل الشركة أونلاين. يلزم ترخيص
+  مختلط. تتوقف التعديلات أثناء النقل، وتُحفظ نسخة استرداد محلية، ولا يُنشر شيء قبل نجاح المطابقة
+  واعتماد المدير. بعد الاعتماد لا تُفتح النسخة المحلية للتعديل، وتنتقل أجهزة الموظفين تلقائياً عند
+  فتح الشركة. عند أي فشل لم يُنشر شيء: أعد المحاولة من لوحة الترخيص أو ألغِ النقل.
+- لا توجد مزامنة ولا رجوع تلقائي للعمل المحلي، ولا يمكن إلغاء الشهادات المنفصلة عن الإنترنت قبل
+  انتهائها.
+
 ## License authority and desktop onboarding
 
 1. Configure the shared backend with its original APP_KEY, `ERP_CONTROL_ENABLED=true`,

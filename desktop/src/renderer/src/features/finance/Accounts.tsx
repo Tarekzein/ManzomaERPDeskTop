@@ -66,10 +66,10 @@ export default function Accounts() {
         <Field label={t('الأرصدة حتى', 'Balances as of')}><Input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} /></Field>
         <Button icon={FolderTree} onClick={() => (open.size ? setOpen(new Set()) : expandAll())}>{open.size ? t('طي الكل', 'Collapse all') : t('فتح الكل', 'Expand all')}</Button>
         <Button icon={Download} onClick={() => exportCsv('chart-of-accounts', accounts, [
-          { header: 'code', value: (a: any) => a.code }, { header: 'name', value: (a: any) => a.name }, { header: 'name_en', value: (a: any) => a.name_en }, { header: 'type', value: (a: any) => a.type },
+          { header: 'code', value: (a: any) => a.code }, { header: 'name', value: (a: any) => a.name }, { header: 'type', value: (a: any) => a.type },
           { header: 'group', value: (a: any) => (a.is_group ? 1 : 0) }, { header: 'debit', value: (a: any) => a.debit }, { header: 'credit', value: (a: any) => a.credit }, { header: 'balance', value: (a: any) => a.balance },
         ])}>{t('تصدير', 'Export')}</Button>
-        {manage && <Button variant="primary" icon={Plus} onClick={() => setEditing({ parent_id: null, type: 'asset', is_group: false, allow_manual: true, is_active: true, name: '', name_en: '' })}>{t('حساب جديد', 'New account')}</Button>}
+        {manage && <Button variant="primary" icon={Plus} onClick={() => setEditing({ parent_id: null, type: 'asset', is_group: false, allow_manual: true, is_active: true, name: '' })}>{t('حساب جديد', 'New account')}</Button>}
       </>}>
         <Input className="mt-3 w-[300px]" placeholder={t('بحث بالكود أو الاسم', 'Search code or name')} value={search} onChange={(e) => setSearch(e.target.value)} />
       </PageHeader>
@@ -97,7 +97,7 @@ export default function Accounts() {
                   <td>
                     <span className="flex justify-end gap-0.5">
                       <Button size="sm" variant="ghost" icon={BookOpenText} onClick={() => navigate(`/finance/ledger/${a.id}`)} aria-label={t('دفتر الأستاذ', 'Ledger')} />
-                      {manage && a.is_group && <Button size="sm" variant="ghost" icon={Plus} onClick={() => setEditing({ parent_id: a.id, type: a.type, is_group: false, allow_manual: true, is_active: true, name: '', name_en: '' })} aria-label={t('حساب فرعي', 'Sub-account')} />}
+                      {manage && a.is_group && <Button size="sm" variant="ghost" icon={Plus} onClick={() => setEditing({ parent_id: a.id, type: a.type, is_group: false, allow_manual: true, is_active: true, name: '' })} aria-label={t('حساب فرعي', 'Sub-account')} />}
                       {manage && <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(a)} aria-label={t('تعديل', 'Edit')} />}
                     </span>
                   </td>
@@ -115,14 +115,14 @@ export default function Accounts() {
 function AccountForm({ account, accounts, onClose }: { account: any; accounts: any[]; onClose: () => void }) {
   const t = useT()
   const custom = useDynamicFields('accounts', account)
-  const [form, setForm] = useState({ ...account, name_en: account.name_en ?? '', description: account.description ?? '', code: account.id ? account.code : '' })
+  const [form, setForm] = useState({ ...account, description: account.description ?? '', code: account.id ? account.code : '' })
   const [busy, setBusy] = useState(false)
   const draft = useModalDraft(`account:${account.id ?? 'new'}`, { form, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   const parent = accounts.find((a) => a.id === form.parent_id)
   const save = async () => {
     setBusy(true)
     try {
-      const body = { ...custom.payload(), parent_id: form.parent_id, code: form.code || null, name: form.name, name_en: form.name_en || null, type: parent?.type ?? form.type, is_group: form.is_group, allow_manual: form.allow_manual, is_active: form.is_active, description: form.description || null }
+      const body = { ...custom.payload(), parent_id: form.parent_id, code: form.code || null, name: form.name, type: parent?.type ?? form.type, is_group: form.is_group, allow_manual: form.allow_manual, is_active: form.is_active, description: form.description || null }
       if (account.id) await api.put(`/accounts/${account.id}`, body)
       else await api.post('/accounts', body)
       invalidate('/accounts', '/lookups')

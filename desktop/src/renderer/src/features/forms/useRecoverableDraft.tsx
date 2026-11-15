@@ -44,6 +44,8 @@ export function useRecoverableDraft<T>(resource: string, value: T, restore: (val
     banner: recovered ? <div className="flex flex-wrap items-center gap-3 rounded border p-3"><span>{t('توجد مسودة محفوظة. راجع السجل الحالي قبل الحفظ.', 'A saved draft is available. Review the current record before saving.')}</span>
       <Button size="sm" onClick={() => { restore(recovered.value); setRecovered(null) }}>{t('استعادة المسودة', 'Restore draft')}</Button>
       <Button size="sm" onClick={() => { void platform.drafts.remove(key); setRecovered(null) }}>{t('تجاهل', 'Discard')}</Button></div>
-      : persisted === false ? <p className="muted text-[12px]">{t('المسودة في الذاكرة فقط؛ التخزين المشفر غير متاح على هذا الجهاز.', 'Draft is in memory only; encrypted storage is unavailable on this device.')}</p> : null,
+      : persisted === false ? <p role="status" className="text-[12px]" style={{ color: 'var(--amber, inherit)' }}>{platform.capabilities.runtime === 'browser'
+        ? t('تعذر حفظ المسودة في هذا المتصفح (قد يكون التخزين ممتلئاً أو في وضع التصفح الخاص). احفظ عملك قبل إغلاق الصفحة.', 'The draft could not be stored in this browser (storage may be full or private browsing is on). Save your work before closing the page.')
+        : t('المسودة في الذاكرة فقط؛ التخزين المشفر غير متاح على هذا الجهاز.', 'Draft is in memory only; encrypted storage is unavailable on this device.')}</p> : null,
   }
 }

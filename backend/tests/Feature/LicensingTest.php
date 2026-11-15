@@ -623,7 +623,10 @@ class LicensingTest extends TestCase
             $this->assertTrue(Hash::check($input['adminPassword'], $tenant->table('users')->value('password')));
             $this->assertSame(0, $tenant->table('products')->count());
             $this->assertSame(1, LicensedCompany::count());
-            $this->postJson('/api/licensing/companies', array_replace($input, ['registration_id' => (string) Str::uuid()]), $this->headers(1, '/api/licensing/companies', method: 'POST'))->assertUnprocessable();
+            // The same device may use only one company (409); another device hits the shared company limit (422).
+            $this->postJson('/api/licensing/companies', array_replace($input, ['registration_id' => (string) Str::uuid()]), $this->headers(1, '/api/licensing/companies', method: 'POST'))->assertStatus(409);
+            app(LicenseService::class)->activate($license->id.'.'.$license->activation_secret, $this->device(2), '127.0.0.1');
+            $this->postJson('/api/licensing/companies', array_replace($input, ['registration_id' => (string) Str::uuid()]), $this->headers(2, '/api/licensing/companies', method: 'POST'))->assertUnprocessable();
             $this->assertSame(1, DB::connection('control')->table('company_registrations')->count());
         } finally {
             DB::purge('verify_company');

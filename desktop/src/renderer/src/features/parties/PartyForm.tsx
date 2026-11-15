@@ -23,7 +23,6 @@ export function PartyForm({ party, role, onClose, onSaved }: { party?: any; role
     is_supplier: party ? party.is_supplier : role === 'supplier',
     kind: party?.kind ?? (role === 'supplier' ? 'company' : 'individual'),
     name: party?.name ?? '',
-    name_en: party?.name_en ?? '',
     tax_number: party?.tax_number ?? '',
     commercial_register: party?.commercial_register ?? '',
     national_id: party?.national_id ?? '',

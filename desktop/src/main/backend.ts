@@ -11,6 +11,7 @@ import { CompanyAutomation } from './companyAutomation'
 import { prepareBackendCache } from './backendCache'
 import { userErrorMessage } from '../shared/userError'
 import { lanHost } from './lanHost'
+import { isFrozen } from './conversionMarker'
 
 /**
  * Runs the Laravel backend for a local company file.
@@ -27,6 +28,7 @@ class BackendManager {
   private restarts = 0
   private onExitListeners: ((code: number | null) => void)[] = []
   private automation?: CompanyAutomation
+  private frozen = false
 
   current(): BackendStatus {
     return { ...this.status, automation: this.automation ? { ...this.automation.state } : undefined }
@@ -71,6 +73,8 @@ class BackendManager {
       QUEUE_CONNECTION: 'sync',
       BCRYPT_ROUNDS: '10',
       ...licensing.localEnvironment(profileId),
+      // A company being moved online refuses ordinary writes, from this computer and from LAN staff.
+      ERP_COMPANY_FROZEN: isFrozen(profileId) ? '1' : '0',
     }
     // The built-in server can fork workers on macOS/Linux (not Windows).
     if (process.platform !== 'win32') env.PHP_CLI_SERVER_WORKERS = '4'
@@ -125,8 +129,14 @@ class BackendManager {
     return { name: result.name }
   }
 
+  /** Restart so a changed freeze state takes effect (stops automation and LAN sharing first). */
+  async restart(profile: CompanyProfile): Promise<string> {
+    await this.stop()
+    return this.start(profile)
+  }
+
   async start(profile: CompanyProfile): Promise<string> {
-    if (this.status.profileId === profile.id && this.status.state === 'running' && this.status.baseUrl) {
+    if (this.status.profileId === profile.id && this.status.state === 'running' && this.status.baseUrl && this.frozen === isFrozen(profile.id)) {
       return this.status.baseUrl
     }
     await this.stop()
@@ -141,9 +151,13 @@ class BackendManager {
       this.spawnServer(profile, port)
       await waitFor(`${baseUrl}/api/system/ping`, 25_000)
       this.status = { profileId: profile.id, state: 'running', baseUrl, pid: this.child?.pid }
-      this.automation = new CompanyAutomation(() => this.artisan(profile.id, ['erp:maintenance-scan'], {}, 90_000))
-      this.automation.start()
-      await lanHost.resume(profile.id,baseUrl)
+      this.frozen = isFrozen(profile.id)
+      if (!this.frozen) {
+        // Paused companies run no background automation and are not shared on the LAN.
+        this.automation = new CompanyAutomation(() => this.artisan(profile.id, ['erp:maintenance-scan'], {}, 90_000))
+        this.automation.start()
+        await lanHost.resume(profile.id,baseUrl)
+      }
       log('backend', `running ${profile.name} on ${baseUrl}`)
       return baseUrl
     } catch (error) {

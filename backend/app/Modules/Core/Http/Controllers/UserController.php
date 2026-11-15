@@ -4,6 +4,7 @@ namespace App\Modules\Core\Http\Controllers;
 
 use App\Models\User;
 use App\Support\ApiController;
+use App\Web\BrowserSessions;
 use App\Support\BusinessException;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -63,6 +64,9 @@ class UserController extends ApiController
         }
         if (($data['is_active'] ?? true) === false) {
             $user->tokens()->delete();
+            if ($slug = BrowserSessions::companyOf($request)) {
+                app(BrowserSessions::class)->revokeUser($slug, $user->id);
+            }
         }
 
         return response()->json(['data' => $user->refresh()->load('roles:id,name', 'branch:id,name')]);

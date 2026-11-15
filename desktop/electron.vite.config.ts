@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 export default defineConfig(({ mode }) => {
   const defaults = resolveServerSettings(mode, loadEnv(mode, __dirname, ''))
-  const define = { __ERP_SERVER_DEFAULTS__: JSON.stringify(defaults) }
+  const define = { __ERP_SERVER_DEFAULTS__: JSON.stringify(defaults), __ERP_WEB__: 'false' }
   return {
   main: {
     define,

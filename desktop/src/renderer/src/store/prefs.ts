@@ -48,10 +48,11 @@ export function useT(): (ar: string, en: string) => string {
 /** Pick the Arabic or English name of a record. */
 export function useName(): (row: { name?: string | null; name_en?: string | null } | null | undefined) => string {
   const locale = usePrefs((s) => s.locale)
-  return (row) => (row ? (locale === 'en' && row.name_en ? row.name_en : row.name ?? '') : '')
+  void locale // Re-render on language change; names are stored once, in whatever language the user typed.
+  return (row) => (row ? row.name || row.name_en || '' : '')
 }
 
 export function nameOf(row: { name?: string | null; name_en?: string | null } | null | undefined): string {
   if (!row) return ''
-  return usePrefs.getState().locale === 'en' && row.name_en ? row.name_en : row.name ?? ''
+  return row.name || row.name_en || ''
 }

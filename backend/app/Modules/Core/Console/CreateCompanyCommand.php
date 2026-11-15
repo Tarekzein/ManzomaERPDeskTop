@@ -3,8 +3,9 @@
 namespace App\Modules\Core\Console;
 
 use App\Control\Models\License;
+use App\Control\Models\LicensedCompany;
 use App\Control\Services\LicenseService;
-use App\Modules\Core\Http\Middleware\SelectCompany;
+use App\Support\CompanyRegistry;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -58,10 +59,12 @@ class CreateCompanyCommand extends Command
             return $code;
         }
 
-        $registry = config('erp.companies_registry');
-        $companies = collect(SelectCompany::companies())->reject(fn ($c) => $c['slug'] === $slug)->push(['slug' => $slug, 'name' => $this->argument('name')])->values()->all();
-        @mkdir(dirname($registry), 0775, true);
-        file_put_contents($registry, json_encode($companies, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
+        // Locked atomic update; entries of companies being converted are preserved.
+        CompanyRegistry::put(['slug' => $slug, 'name' => $this->argument('name')]);
+        if (config('licensing.enforce')) {
+            // Provisioned allocations become registered once the company exists (browser access requires it).
+            LicensedCompany::query()->where('mode', 'online')->where('company_key', $slug)->whereNull('registered_at')->update(['registered_at' => now()]);
+        }
         $this->info("Company {$slug} is ready on database {$database}.");
 
         return self::SUCCESS;

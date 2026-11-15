@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { CompanyProfile } from '@shared/types'
-import { api, configureApi } from '@/lib/api'
+import { api, ApiError, configureApi } from '@/lib/api'
 import { platform } from '@/lib/platform'
 import { queryClient } from '@/lib/query'
 
@@ -40,7 +40,8 @@ export interface Lookups {
   tags: any[]
 }
 
-type Phase = 'pick' | 'opening' | 'login' | 'ready' | 'locked'
+/** 'unavailable': a browser company link that cannot be opened (unknown, unlicensed, being moved). */
+type Phase = 'pick' | 'opening' | 'login' | 'ready' | 'locked' | 'unavailable'
 
 interface SessionState {
   phase: Phase
@@ -51,7 +52,11 @@ interface SessionState {
   user: SessionUser | null
   lookups: Lookups | null
   error: string | null
+  errorCode?: string
+  /** True when signed in through a production browser session (cookie + CSRF). */
+  browser: boolean
   open(profile: CompanyProfile): Promise<void>
+  openBrowser(slug: string): Promise<void>
   close(): Promise<void>
   login(username: string, password: string): Promise<void>
   logout(): Promise<void>
@@ -69,14 +74,44 @@ export const useSession = create<SessionState>((set, get) => ({
   user: null,
   lookups: null,
   error: null,
+  browser: false,
+
+  async openBrowser(slug) {
+    const baseUrl = `${location.origin}/app/${slug}`
+    const profile: CompanyProfile = { id: `web:${slug}`, name: slug, mode: 'server', serverUrl: location.origin, company: slug, createdAt: new Date().toISOString() }
+    set({ phase: 'opening', error: null, errorCode: undefined, profile, browser: true })
+    queryClient.clear()
+    configureApi({
+      baseUrl, mode: 'browser', company: undefined, token: null, csrf: null,
+      // Expired or invalidated sessions return to this company's login; nothing is queued.
+      onUnauthorized: () => { configureApi({ csrf: null }); queryClient.clear(); if (get().phase !== 'login') set({ phase: 'login', user: null, lookups: null }) },
+    })
+    try {
+      const boot = await api.get('/browser/bootstrap')
+      const name = boot.company?.name || slug
+      set({ baseUrl, company: slug, info: { installed: true, multi_company: true, version: boot.version, company: boot.company }, profile: { ...profile, name } })
+      const session = await api.get('/browser/session')
+      if (session.authenticated) {
+        configureApi({ csrf: session.csrf })
+        set({ user: session.user })
+        await get().refreshLookups()
+        set({ phase: 'ready' })
+        return
+      }
+      set({ phase: 'login' })
+    } catch (e) {
+      set({ phase: 'unavailable', error: e instanceof Error ? e.message : String(e), errorCode: e instanceof ApiError ? e.code : undefined })
+    }
+  },
 
   async open(profile) {
     set({ phase: 'opening', error: null, profile })
     try {
       const result = await platform.profiles.open(profile.id)
-      configureApi({ baseUrl: result.baseUrl, company: result.company, token: null, onUnauthorized: () => get().phase === 'ready' && set({ phase: 'login', user: null }) })
+      configureApi({ baseUrl: result.baseUrl, company: result.company, token: null, mode: 'desktop', csrf: null, onUnauthorized: () => get().phase === 'ready' && set({ phase: 'login', user: null }) })
       const info = await api.get('/system/info')
-      set({ baseUrl: result.baseUrl, company: result.company, info })
+      // The main process may replace a local/LAN profile with its online company after a move.
+      set({ baseUrl: result.baseUrl, company: result.company, info, profile: result.profile })
       // Resume a remembered session when the token is still valid.
       const token = await platform.auth.getToken(profile.id)
       if (token) {
@@ -99,6 +134,12 @@ export const useSession = create<SessionState>((set, get) => ({
   },
 
   async close() {
+    if (get().browser) {
+      // Switching companies in a browser opens the company chooser; other tabs keep their own sessions.
+      queryClient.clear()
+      location.assign('/app')
+      return
+    }
     await platform.profiles.close()
     configureApi({ token: null, baseUrl: '' })
     queryClient.clear()
@@ -107,6 +148,15 @@ export const useSession = create<SessionState>((set, get) => ({
 
   async login(username, password) {
     const { profile } = get()
+    if (get().browser) {
+      const result = await api.post('/browser/login', { username, password })
+      configureApi({ csrf: result.csrf })
+      queryClient.clear()
+      set({ user: result.user })
+      await get().refreshLookups()
+      set({ phase: 'ready', error: null })
+      return
+    }
     const result = await api.post('/auth/login', { username, password, device_name: `desktop:${navigator.platform}` })
     configureApi({ token: result.token })
     if (profile) await platform.auth.setToken(profile.id, result.token)
@@ -117,6 +167,13 @@ export const useSession = create<SessionState>((set, get) => ({
 
   async logout() {
     const { profile } = get()
+    if (get().browser) {
+      try { await api.post('/browser/logout') } catch { /* already signed out */ }
+      configureApi({ csrf: null })
+      queryClient.clear()
+      set({ phase: 'login', user: null, lookups: null })
+      return
+    }
     try {
       await api.post('/auth/logout')
     } catch {

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Core\Http\Controllers;
 
+use App\Modules\Core\Services\NumberingService;
 use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Models\Tag;
 use App\Modules\CRM\Models\LostReason;
@@ -47,7 +48,7 @@ class CrudController extends ApiController
             ],
             'categories' => [
                 'model' => Category::class, 'view' => null, 'manage' => 'products.manage',
-                'rules' => fn ($m) => ['code' => ['required', 'string', 'max:30', $unique('categories')($m)], 'name' => 'required|string|max:120', 'name_en' => 'nullable|string|max:120', 'parent_id' => 'nullable|exists:categories,id'],
+                'rules' => fn ($m) => ['code' => [$m ? 'required' : 'nullable', 'string', 'max:30', $unique('categories')($m)], 'name' => 'required|string|max:120', 'name_en' => 'nullable|string|max:120', 'parent_id' => 'nullable|exists:categories,id'],
                 'search' => ['code', 'name', 'name_en'], 'sort' => 'code', 'with' => ['parent:id,name,name_en'],
             ],
             'brands' => [
@@ -130,6 +131,12 @@ class CrudController extends ApiController
         $config = $this->config($resource);
         $this->allow($config['manage']);
         $data = $request->validate($config['rules'](null));
+        if ($resource === 'categories' && blank($data['code'] ?? null)) {
+            // Quick add from the item form: only a name is needed; the code is generated (G00001…).
+            do {
+                $data['code'] = app(NumberingService::class)->code('category');
+            } while (Category::query()->where('code', $data['code'])->exists());
+        }
         $model = $config['model']::query()->create($data);
         $this->afterSave($resource, $model);
 

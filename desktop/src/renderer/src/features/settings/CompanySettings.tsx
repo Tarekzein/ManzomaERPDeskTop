@@ -64,11 +64,11 @@ export function CompanySettings({ section, onSaved }: { section: string; onSaved
   }
 
   if (section === 'company') {
-    const keys = ['company.name', 'company.name_en', 'company.tax_number', 'company.commercial_register', 'company.activity_code', 'company.phone', 'company.email', 'company.address', 'company.logo']
+    const keys = ['company.name', 'company.tax_number', 'company.commercial_register', 'company.activity_code', 'company.phone', 'company.email', 'company.address', 'company.logo']
     return (
       <Sheet>
         <div className="grid gap-3 p-4">
-          {custom.renderRecord(values, changeValues, DOMAIN_FORM_WIDGETS, busy, ['core.company.name', 'core.company.name_en', 'core.company.phone', 'core.company.email', 'core.company.address'])}
+          {custom.renderRecord(values, changeValues, DOMAIN_FORM_WIDGETS, busy, ['core.company.name', 'core.company.phone', 'core.company.email', 'core.company.address'])}
           <Field label={t('العملة', 'Currency')} hint={t('تُحدد عند إنشاء الشركة', 'Set when the company is created')} className="max-w-sm"><Input value={v('company.currency')} disabled dir="ltr" /></Field>
           <Field label={t('الشعار', 'Logo')} hint={t('يظهر في الفواتير والتقارير. PNG أو JPG حتى 400 كيلوبايت.', 'Shown on invoices and reports. PNG or JPG up to 400 KB.')} className="col-span-full">
             <div className="flex items-center gap-3">

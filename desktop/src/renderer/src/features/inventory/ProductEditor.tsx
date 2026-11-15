@@ -54,7 +54,7 @@ export default function ProductEditor() {
   const dirty = useWorkspace((s) => s.tabs.find((x) => x.id === tab.tabId)?.dirty)
   const activeTab = useActiveTab()
 
-  const [form, setForm] = useState<any>({ uses_spare_parts: false, spare_parts: [], initial_stock: { quantity: 0, warehouse_id: useSession.getState().user?.default_warehouse_id ?? lookups?.warehouses?.find((w: any) => !w.is_transit)?.id ?? null, date: today(), unit_cost: null, batch_no: '', expiry_date: '', serial_numbers: [] }, code: '', name: '', name_en: '', type: 'stock', category_id: null, brand_id: null, base_unit_id: pieceId, tax_rate_id: defaultVat, description: '', track_batches: false, track_serials: false, sale_price: 0, min_sale_price: 0, purchase_price: 0, reorder_level: 0, reorder_qty: 0, eta_code_type: '', eta_item_code: '', is_active: true })
+  const [form, setForm] = useState<any>({ uses_spare_parts: false, spare_parts: [], initial_stock: { quantity: 0, warehouse_id: useSession.getState().user?.default_warehouse_id ?? lookups?.warehouses?.find((w: any) => !w.is_transit)?.id ?? null, date: today(), unit_cost: null, batch_no: '', expiry_date: '', serial_numbers: [] }, code: '', name: '', type: 'stock', category_id: null, brand_id: null, base_unit_id: pieceId, tax_rate_id: defaultVat, description: '', track_batches: false, track_serials: false, sale_price: 0, min_sale_price: 0, purchase_price: 0, reorder_level: 0, reorder_qty: 0, eta_code_type: '', eta_item_code: '', is_active: true })
   const [units, setUnits] = useState<UnitRow[]>([{ unit_id: pieceId, factor: 1, barcode: '', sale_price: null, purchase_price: null, is_default_sale: true, is_default_purchase: true, prices: {} }])
   const [errors, setErrors] = useState<Record<string, string[]>>({})
   const [busy, setBusy] = useState(false)
@@ -67,7 +67,7 @@ export default function ProductEditor() {
 
   useEffect(() => {
     if (!product || useWorkspace.getState().tabs.find(frame => frame.id === tab.tabId)?.dirty) return
-    setForm({ ...product, eta_code_type: product.eta_code_type ?? '', eta_item_code: product.eta_item_code ?? '', description: product.description ?? '', name_en: product.name_en ?? '' })
+    setForm({ ...product, eta_code_type: product.eta_code_type ?? '', eta_item_code: product.eta_item_code ?? '', description: product.description ?? '' })
     setUnits(product.units.map((u: any) => ({
       id: u.id, unit_id: u.unit_id, factor: toNumber(u.factor), barcode: u.barcode ?? '', sale_price: u.sale_price !== null ? toNumber(u.sale_price) : null,
       purchase_price: u.purchase_price !== null ? toNumber(u.purchase_price) : null, is_default_sale: u.is_default_sale, is_default_purchase: u.is_default_purchase,

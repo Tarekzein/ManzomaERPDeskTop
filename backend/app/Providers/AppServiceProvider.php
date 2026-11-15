@@ -7,7 +7,12 @@ use App\Modules\Core\Services\AuditService;
 use App\Modules\Core\Services\DynamicFormService;
 use App\Modules\Core\Services\SettingsService;
 use App\Modules\Finance\Services\AccountResolver;
+use App\Web\BrowserSessions;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -27,6 +32,11 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Model::preventLazyLoading(false);
+
+        // Browser company users: resolved only from the request's company-bound session.
+        Auth::viaRequest('company-session', fn (Request $request) => BrowserSessions::current($request)?->user);
+        RateLimiter::for('browser-login', fn (Request $request) => Limit::perMinute(20)->by('web-login|'.$request->ip()));
+        RateLimiter::for('browser', fn (Request $request) => Limit::perMinute(600)->by('web|'.$request->ip()));
 
         // Administrators hold every permission.
         Gate::before(fn (Authenticatable $user) => $user instanceof User && $user->hasRole('admin') ? true : null);

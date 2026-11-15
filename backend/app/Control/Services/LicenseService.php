@@ -337,7 +337,8 @@ class LicenseService
         DB::connection('control')->transaction(function () use ($company) {
             $license = License::whereKey($company->license_id)->lockForUpdate()->firstOrFail();
             $company = LicensedCompany::whereKey($company->id)->lockForUpdate()->firstOrFail();
-            if ($company->mode === 'offline' && $company->reserved_until?->isFuture()) {
+            // Converted companies keep their offline reservation accounting until the last signed expiry.
+            if ($company->reserved_until?->isFuture()) {
                 $this->fail('Offline slots cannot be released before their last signed expiry.');
             }
             $this->audit($company->license_id, 'company.released', ['mode' => $company->mode, 'company_key' => $company->company_key, 'name' => $company->name]);

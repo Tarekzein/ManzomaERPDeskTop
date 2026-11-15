@@ -270,9 +270,10 @@ class DemoDataService
 
     private function catalogue(): void
     {
-        $unit = fn ($name) => Unit::query()->where('name', $name)->value('id');
+        $unitsEn = ['قطعة' => 'Piece', 'علبة' => 'Box', 'كرتونة' => 'Carton', 'دستة' => 'Dozen', 'كيلوجرام' => 'Kilogram', 'لتر' => 'Litre', 'متر' => 'Metre', 'خدمة' => 'Service'];
+        $unit = fn ($name) => Unit::query()->where('name', $name)->orWhere('name_en', $unitsEn[$name] ?? $name)->value('id');
         $vat = TaxRate::query()->where('type', 'vat')->where('is_default', true)->value('id');
-        $exempt = TaxRate::query()->where('name', 'معفى')->value('id');
+        $exempt = TaxRate::query()->where('name', 'معفى')->orWhere('name_en', 'Exempt')->value('id');
         $cats = [];
         foreach ([['FOOD', 'مواد غذائية', 'Food'], ['DAIRY', 'ألبان وأجبان', 'Dairy'], ['BEV', 'مشروبات', 'Beverages'], ['CLEAN', 'منظفات', 'Cleaning'], ['SRV', 'خدمات', 'Services']] as [$code, $name, $en]) {
             $cats[$code] = Category::query()->firstOrCreate(['code' => $code], ['name' => $name, 'name_en' => $en])->id;
@@ -281,7 +282,7 @@ class DemoDataService
         foreach (['الضحى', 'كريستال', 'جهينة', 'العروسة', 'أريال', 'داوني', 'كلوركس', 'بيتي'] as $b) {
             $brands[$b] = Brand::query()->firstOrCreate(['name' => $b])->id;
         }
-        $wholesale = PriceList::query()->where('name', 'جملة')->value('id');
+        $wholesale = PriceList::query()->where('name', 'جملة')->orWhere('name_en', 'Wholesale')->value('id');
 
         // key, name, en, category, brand, base unit, [box unit, factor], sale, min, cost, opening, vat, batches?, expiry days
         $items = [
@@ -320,7 +321,7 @@ class DemoDataService
 
     private function parties(User $salesperson): void
     {
-        $wholesale = PriceList::query()->where('name', 'جملة')->value('id');
+        $wholesale = PriceList::query()->where('name', 'جملة')->orWhere('name_en', 'Wholesale')->value('id');
         $make = function (array $data) {
             $kind = ($data['is_customer'] ?? false) ? 'customer' : 'supplier';
 

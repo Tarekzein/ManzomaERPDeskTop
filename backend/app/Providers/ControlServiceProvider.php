@@ -11,8 +11,9 @@ class ControlServiceProvider extends ServiceProvider
     {
         if (config('licensing.control_enabled')) {
             $sessions = storage_path('framework/control-sessions');
-            if (! is_dir($sessions)) {
-                mkdir($sessions, 0700, true);
+            // Race-safe: concurrent first requests may create the folder at the same moment.
+            if (! is_dir($sessions) && ! @mkdir($sessions, 0700, true) && ! is_dir($sessions)) {
+                throw new \RuntimeException('Cannot create the licensing session folder.');
             }
             config(['session.driver' => 'file', 'session.files' => $sessions, 'session.cookie' => 'manzoma_control_session']);
         }

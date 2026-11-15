@@ -4,7 +4,7 @@ import type { LucideIcon } from 'lucide-react'
 import {
   ArrowLeftRight, BadgePercent, BarChart3, BookOpen, Boxes, Calculator, CalendarCheck, ClipboardCheck, ClipboardList, FileBarChart, FileClock, FileInput, FileMinus,
   FileOutput, FileSpreadsheet, FileText, Gauge, HandCoins, Handshake, Landmark, LayoutDashboard, ListTree, NotebookPen, Package, PackageCheck, PackageOpen, PackagePlus,
-  Percent, PieChart, Receipt, ReceiptText, Scale, Settings, ShoppingCart, Target, Timer, TrendingDown, Truck, UserPlus, Wallet, WalletCards, Warehouse, Workflow,
+  Percent, PieChart, Receipt, ReceiptText, Scale, Settings, ShoppingCart, Target, Timer, TrendingDown, Truck, UserPlus, Wallet, WalletCards, Warehouse,
 } from 'lucide-react'
 import { tr } from '@/store/prefs'
 import { docLabel, STOCK_DOCS, VOUCHER_KINDS } from '@/lib/docTypes'
@@ -17,7 +17,6 @@ const PartyList = lazy(() => import('@/features/parties/PartyList'))
 const PartyView = lazy(() => import('@/features/parties/PartyView'))
 const Leads = lazy(() => import('@/features/crm/Leads'))
 const LeadView = lazy(() => import('@/features/crm/LeadView'))
-const Pipeline = lazy(() => import('@/features/crm/Pipeline'))
 const Agenda = lazy(() => import('@/features/crm/Agenda'))
 const Activities = lazy(() => import('@/features/crm/Activities'))
 const CrmReports = lazy(() => import('@/features/crm/CrmReports'))
@@ -85,7 +84,6 @@ export const ROUTES: RouteDef[] = [
   { pattern: '/crm/agenda', component: Agenda, title: () => tr('أجندتي', 'My agenda'), permission: 'crm.view' },
   { pattern: '/crm/leads', component: Leads, title: () => tr('العملاء المحتملون', 'Leads'), permission: 'crm.view' },
   { pattern: '/crm/leads/:id', component: LeadView, title: () => tr('عميل محتمل', 'Lead'), permission: 'crm.view' },
-  { pattern: '/crm/pipeline', component: Pipeline, title: () => tr('مسار الصفقات', 'Pipeline'), permission: 'crm.view' },
   { pattern: '/crm/activities', component: Activities, title: () => tr('الأنشطة', 'Activities'), permission: 'crm.view' },
   { pattern: '/crm/reports', component: CrmReports, title: () => tr('تقارير المبيعات الميدانية', 'CRM reports'), permission: 'crm.view' },
   { pattern: '/docs/:type', component: DocumentList, title: (p) => docLabel(p.type, true) },
@@ -177,7 +175,6 @@ const MODULE_MENU: MenuGroup[] = [
     key: 'crm', ar: 'متابعة العملاء', en: 'CRM', icon: Handshake, items: [
       { path: '/crm/agenda', ar: 'أجندتي', en: 'My agenda', icon: CalendarCheck, permission: 'crm.view' },
       { path: '/crm/leads', ar: 'العملاء المحتملون', en: 'Leads', icon: UserPlus, permission: 'crm.view' },
-      { path: '/crm/pipeline', ar: 'مسار الصفقات', en: 'Pipeline', icon: Workflow, permission: 'crm.view' },
       { path: '/crm/activities', ar: 'الأنشطة', en: 'Activities', icon: NotebookPen, permission: 'crm.view' },
       { path: '/crm/reports', ar: 'تقارير المتابعة', en: 'CRM reports', icon: Target, permission: 'crm.view' },
     ],

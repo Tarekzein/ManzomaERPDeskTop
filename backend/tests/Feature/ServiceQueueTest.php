@@ -139,8 +139,11 @@ class ServiceQueueTest extends TestCase
             DB::table('service_requests')->insert($chunk);
         }
         $this->actingAs($this->admin);
-        $this->getJson('/api/service-requests?per_page=20&page=56&sort=id&status=open')->assertOk()->assertJsonPath('total', 1105)->assertJsonCount(5, 'data')->assertJsonPath('data.4.id', 1105);
-        $this->getJson('/api/service-requests?id=1105&per_page=1')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', 1105);
+        // IDs are relative: MySQL keeps auto-increment values across rolled-back test transactions.
+        $first = (int) DB::table('service_requests')->min('id');
+        $last = $first + 1104;
+        $this->getJson('/api/service-requests?per_page=20&page=56&sort=id&status=open')->assertOk()->assertJsonPath('total', 1105)->assertJsonCount(5, 'data')->assertJsonPath('data.4.id', $last);
+        $this->getJson('/api/service-requests?id='.$last.'&per_page=1')->assertOk()->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $last);
         $ids = [];
         for ($page = 1; $page <= 3; $page++) {
             $response = $this->getJson('/api/service-requests?'.http_build_query(['page' => $page, 'per_page' => 500, 'search' => 'Volume fixture', 'sort' => 'id']));
@@ -148,7 +151,7 @@ class ServiceQueueTest extends TestCase
             $ids = array_merge($ids, array_column($response->json('data'), 'id'));
         }
         $this->assertCount(1105, array_unique($ids));
-        $this->assertSame(range(1, 1105), $ids);
+        $this->assertSame(range($first, $last), $ids);
         $this->assertDatabaseCount('stock_moves', 0);
         $this->assertDatabaseCount('journal_entries', 0);
     }

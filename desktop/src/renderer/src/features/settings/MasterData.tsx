@@ -19,7 +19,7 @@ export interface FieldDef {
   ar: string
   en: string
   type?: 'text' | 'number' | 'bool' | 'select' | 'color' | 'branch' | 'user' | 'category'
-  options?: { value: string; label: string }[]
+  options?: { value: string; ar: string; en: string }[]
   required?: boolean
   ltr?: boolean
   list?: boolean
@@ -34,22 +34,21 @@ export interface ResourceDef {
   defaults?: Record<string, any>
 }
 
-const NAME: FieldDef[] = [{ key: 'name', ar: 'الاسم', en: 'Name', required: true, list: true }, { key: 'name_en', ar: 'الاسم بالإنجليزية', en: 'English name', ltr: true, list: true }]
+// One name field, typed in Arabic or English as the user prefers.
+const NAME: FieldDef[] = [{ key: 'name', ar: 'الاسم', en: 'Name', required: true, list: true }]
 const CODE: FieldDef = { key: 'code', ar: 'الكود', en: 'Code', required: true, ltr: true, list: true }
 const ACTIVE: FieldDef = { key: 'is_active', ar: 'نشط', en: 'Active', type: 'bool', list: true }
 
 export const RESOURCES: Record<string, ResourceDef> = {
   branches: { resource: 'branches', ar: 'الفروع', en: 'Branches', fields: [CODE, ...NAME, { key: 'phone', ar: 'الهاتف', en: 'Phone', ltr: true }, { key: 'address', ar: 'العنوان', en: 'Address' }, { key: 'eta_branch_code', ar: 'كود الفرع لدى المصلحة', en: 'Tax authority branch code', ltr: true }, ACTIVE], defaults: { is_active: true } },
-  warehouses: { resource: 'warehouses', ar: 'المخازن', en: 'Warehouses', fields: [CODE, ...NAME, { key: 'branch_id', ar: 'الفرع', en: 'Branch', type: 'branch', list: true }, { key: 'keeper_id', ar: 'أمين المخزن', en: 'Storekeeper', type: 'user', list: true }, { key: 'kind', ar: 'النوع', en: 'Kind', type: 'select', options: [{ value: 'store', label: 'Store' }, { value: 'van', label: 'Van' }], list: true }, { key: 'technician_id', ar: 'الفني', en: 'Technician', type: 'user', list: true }, { key: 'address', ar: 'العنوان', en: 'Address' }, ACTIVE], defaults: { is_active: true, kind: 'store' } },
+  warehouses: { resource: 'warehouses', ar: 'المخازن', en: 'Warehouses', fields: [CODE, ...NAME, { key: 'branch_id', ar: 'الفرع', en: 'Branch', type: 'branch', list: true }, { key: 'keeper_id', ar: 'أمين المخزن', en: 'Storekeeper', type: 'user', list: true }, { key: 'kind', ar: 'النوع', en: 'Kind', type: 'select', options: [{ value: 'store', ar: 'مخزن', en: 'Store' }, { value: 'van', ar: 'سيارة فني', en: 'Technician van' }], list: true }, { key: 'technician_id', ar: 'الفني', en: 'Technician', type: 'user', list: true }, { key: 'address', ar: 'العنوان', en: 'Address' }, ACTIVE], defaults: { is_active: true, kind: 'store' } },
   units: { resource: 'units', ar: 'وحدات القياس', en: 'Units of measure', fields: [...NAME, { key: 'allow_fraction', ar: 'تقبل الكسور (كجم، متر…)', en: 'Allows fractions (kg, m…)', type: 'bool', list: true }] },
   categories: { resource: 'categories', ar: 'مجموعات الأصناف', en: 'Item categories', fields: [CODE, ...NAME, { key: 'parent_id', ar: 'المجموعة الرئيسية', en: 'Parent category', type: 'category', list: true }] },
   brands: { resource: 'brands', ar: 'العلامات التجارية', en: 'Brands', fields: [{ key: 'name', ar: 'الاسم', en: 'Name', required: true, list: true }] },
   'price-lists': { resource: 'price-lists', ar: 'قوائم الأسعار', en: 'Price lists', hint: ['مثل: جملة، نصف جملة، موزعين. تُحدد أسعارها من شاشة الصنف وتُربط بالعميل.', 'E.g. wholesale or distributors. Prices are set on each item and the list is assigned to customers.'], fields: [...NAME, ACTIVE], defaults: { is_active: true } },
   'cost-centers': { resource: 'cost-centers', ar: 'مراكز التكلفة', en: 'Cost centres', hint: ['لتحليل المصروفات والإيرادات حسب القسم أو المشروع أو الفرع.', 'Analyse income and expenses by department, project or site.'], fields: [CODE, ...NAME, ACTIVE], defaults: { is_active: true } },
-  'tax-rates': { resource: 'tax-rates', ar: 'الضرائب', en: 'Tax rates', fields: [...NAME, { key: 'type', ar: 'النوع', en: 'Type', type: 'select', options: [{ value: 'vat', label: 'VAT' }, { value: 'wht', label: 'WHT' }], list: true }, { key: 'rate', ar: 'النسبة %', en: 'Rate %', type: 'number', required: true, list: true }, { key: 'eta_type', ar: 'نوع الضريبة (المصلحة)', en: 'ETA tax type', ltr: true }, { key: 'eta_subtype', ar: 'النوع الفرعي (المصلحة)', en: 'ETA subtype', ltr: true }, { key: 'is_default', ar: 'افتراضي', en: 'Default', type: 'bool', list: true }, ACTIVE], defaults: { type: 'vat', rate: 14, is_active: true } },
-  'crm-stages': { resource: 'crm-stages', ar: 'مراحل الصفقات', en: 'Deal stages', fields: [...NAME, { key: 'probability', ar: 'احتمال الفوز %', en: 'Win probability %', type: 'number', list: true }, { key: 'sort_order', ar: 'الترتيب', en: 'Order', type: 'number', list: true }, { key: 'color', ar: 'اللون', en: 'Colour', type: 'color', list: true }, { key: 'is_won', ar: 'مرحلة فوز', en: 'Won stage', type: 'bool', list: true }, { key: 'is_lost', ar: 'مرحلة خسارة', en: 'Lost stage', type: 'bool', list: true }], defaults: { probability: 20, sort_order: 10, color: '#5b63d6' } },
+  'tax-rates': { resource: 'tax-rates', ar: 'الضرائب', en: 'Tax rates', fields: [...NAME, { key: 'type', ar: 'النوع', en: 'Type', type: 'select', options: [{ value: 'vat', ar: 'قيمة مضافة', en: 'VAT' }, { value: 'wht', ar: 'خصم وإضافة', en: 'Withholding' }], list: true }, { key: 'rate', ar: 'النسبة %', en: 'Rate %', type: 'number', required: true, list: true }, { key: 'eta_type', ar: 'نوع الضريبة (المصلحة)', en: 'ETA tax type', ltr: true }, { key: 'eta_subtype', ar: 'النوع الفرعي (المصلحة)', en: 'ETA subtype', ltr: true }, { key: 'is_default', ar: 'افتراضي', en: 'Default', type: 'bool', list: true }, ACTIVE], defaults: { type: 'vat', rate: 14, is_active: true } },
   'crm-sources': { resource: 'crm-sources', ar: 'مصادر العملاء', en: 'Lead sources', fields: NAME },
-  'crm-lost-reasons': { resource: 'crm-lost-reasons', ar: 'أسباب خسارة الصفقات', en: 'Lost reasons', fields: NAME },
   tags: { resource: 'tags', ar: 'الوسوم', en: 'Tags', fields: [{ key: 'name', ar: 'الاسم', en: 'Name', required: true, list: true }, { key: 'color', ar: 'اللون', en: 'Colour', type: 'color', list: true }], defaults: { color: '#485e8b' } },
 }
 
@@ -82,7 +81,7 @@ function MasterDataContent({ def }: { def: ResourceDef }) {
     if (f.type === 'user') return row.keeper?.name ?? lookups?.users.find((u: any) => u.id === v)?.name ?? ''
     if (f.type === 'category') return nameOf(row.parent)
     if (f.key === 'rate' || f.key === 'probability') return <span className="num">{percent(v, 0)}</span>
-    if (f.type === 'select') return f.options?.find((o) => o.value === v)?.label ?? v
+    if (f.type === 'select') { const option = f.options?.find((o) => o.value === v); return option ? t(option.ar, option.en) : v }
     return <span className={f.ltr ? 'num' : ''}>{v}</span>
   }
 

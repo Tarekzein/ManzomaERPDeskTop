@@ -27,7 +27,8 @@ class BuiltinFormRegistry
     {
         $f = fn (...$args) => $this->field(...$args);
         $w = fn (...$args) => $this->widget(...$args);
-        $name = [$f('name', 'الاسم', 'Name', 'text', ['required' => true]), $f('name_en', 'الاسم بالإنجليزية', 'English name', 'text', ['direction' => 'ltr'])];
+        // One name field: people type it in Arabic or English, as they prefer.
+        $name = [$f('name', 'الاسم', 'Name', 'text', ['required' => true])];
         $code = $f('code', 'الكود', 'Code', 'text', ['required' => true, 'direction' => 'ltr']);
         $active = $f('is_active', 'نشط', 'Active', 'checkbox');
         $address = $f('address', 'العنوان', 'Address');
@@ -108,7 +109,7 @@ class BuiltinFormRegistry
         }
         if ($key === 'company-settings') {
             return [['key' => 'core.company', 'label_ar' => 'بيانات الشركة', 'label_en' => 'Company details', 'columns' => 2, 'fields' => [
-                $f('company.name', 'اسم الشركة', 'Company name', 'text', ['protected' => true]), $f('company.name_en', 'الاسم بالإنجليزية', 'English name', 'text', ['direction' => 'ltr']),
+                $f('company.name', 'اسم الشركة', 'Company name', 'text', ['protected' => true]),
                 $f('company.tax_number', 'رقم التسجيل الضريبي', 'Tax registration no.', 'text', ['direction' => 'ltr']),
                 $f('company.commercial_register', 'السجل التجاري', 'Commercial register', 'text', ['direction' => 'ltr']), $f('company.activity_code', 'كود النشاط', 'Activity code'),
                 $f('company.phone', 'الهاتف', 'Phone', 'phone'), $f('company.email', 'البريد', 'Email', 'email'), $f('company.address', 'العنوان', 'Address', 'long_text'),
@@ -166,7 +167,7 @@ class BuiltinFormRegistry
         }
         if ($key === 'products') {
             return [['key' => 'core.identity', 'label_ar' => 'بيانات الصنف', 'label_en' => 'Item details', 'columns' => 2, 'fields' => [
-                $f('name', 'اسم الصنف', 'Item name', 'text', ['required' => true]), $f('name_en', 'الاسم بالإنجليزية', 'English name', 'text', ['direction' => 'ltr']),
+                $f('name', 'اسم الصنف', 'Item name', 'text', ['required' => true]),
                 $f('type', 'النوع', 'Type', 'dropdown', ['required' => true, 'options_json' => $this->options([['stock', 'صنف مخزني', 'Stock item'], ['service', 'خدمة', 'Service']])]),
                 $f('code', 'الكود — تلقائي إذا تُرك فارغاً', 'Code — generated if empty', 'text', ['direction' => 'ltr']),
                 $w('category_id', 'المجموعة', 'Category', 'product_category'), $w('brand_id', 'العلامة التجارية', 'Brand', 'brand'),

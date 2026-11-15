@@ -187,11 +187,8 @@ export default function Dashboard() {
           )}
 
           {data.crm && (
-            <Sheet title={t('مسار الصفقات', 'Pipeline')} actions={<Button size="sm" variant="ghost" onClick={() => navigate('/crm/pipeline')}>{t('فتح', 'Open')}</Button>}>
+            <Sheet title={t('متابعة العملاء', 'Customer follow-up')} actions={<Button size="sm" variant="ghost" onClick={() => navigate('/crm/leads')}>{t('فتح', 'Open')}</Button>}>
               <div className="px-4 py-2">
-                <Row label={t('صفقات مفتوحة', 'Open deals')} value={int(data.crm.open_deals)} />
-                <Row label={t('قيمة المسار', 'Pipeline value')} value={money(data.crm.pipeline_value)} />
-                <Row label={t('القيمة المرجحة بالاحتمال', 'Probability-weighted')} value={money(data.crm.weighted_value)} />
                 <Row label={t('عملاء محتملون جدد هذا الشهر', 'New leads this month')} value={int(data.crm.new_leads_month)} />
               </div>
             </Sheet>

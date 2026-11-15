@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Building2, HardDrive, Languages, LoaderCircle, Plus, Server, Trash2 } from 'lucide-react'
+import { ArchiveRestore, Building2, Globe2, HardDrive, Languages, LoaderCircle, Network, Plus, Server, Trash2 } from 'lucide-react'
 import type { CompanyProfile, LicenseStatus } from '@shared/types'
 import { isDesktop, platform } from '@/lib/platform'
 import { useSession } from '@/store/session'
@@ -41,6 +41,18 @@ export function CompanyPicker() {
   const unassigned = !licenseStatus?.assignment
   const canSetUpLocal = empty && licenseStatus?.mode !== 'online' && (unassigned || (licenseStatus?.offlineSlots === 1 && licenseStatus.localCompanies === 0))
   const canSetUpOnline = empty && unassigned && licenseStatus?.mode !== 'offline'
+  const canUseOnline = empty && (canSetUpOnline || licenseStatus?.assignment?.mode === 'online')
+  const canJoinLan = licenseStatus?.mode !== 'online' && empty && (unassigned || licenseStatus?.assignment?.mode === 'offline' && licenseStatus.offlineSlots === 0)
+  const offlineOnly = t('ترخيصك يسمح بالشركات المحلية فقط. اطلب ترخيصاً مختلطاً من مدير الترخيص.', 'Your license allows local companies only. Ask your license administrator for a hybrid license.')
+  const onlineOnly = t('ترخيصك يسمح بالشركات الأونلاين فقط.', 'Your license allows online companies only.')
+  const assigned = t('هذا الجهاز مرتبط بشركة بالفعل. استخدم جهازاً مرخصاً آخر لشركة مختلفة.', 'This computer is already assigned to a company. Use another licensed computer for a different company.')
+  const choices = [
+    { key: 'online-new', icon: Plus, title: t('إنشاء شركة أونلاين', 'Create an online company'), hint: t('بيانات الشركة ← المدير ← المراجعة. يعمل الجميع من أي جهاز أو متصفح.', 'Company details → administrator → review. Everyone works from any computer or browser.'), available: Boolean(licenseStatus && canSetUpOnline), reason: licenseStatus?.mode === 'offline' ? offlineOnly : assigned, run: () => setWizard('server') },
+    { key: 'online-existing', icon: Globe2, title: t('استخدام شركة أونلاين موجودة', 'Use an existing online company'), hint: t('الصق رابط موقع الشركة ثم سجّل الدخول.', 'Paste the company website link, then sign in.'), available: Boolean(licenseStatus && canUseOnline), reason: licenseStatus?.mode === 'offline' ? offlineOnly : assigned, run: () => setServer('new') },
+    { key: 'local-new', icon: HardDrive, title: t('إنشاء شركة على هذا الكمبيوتر', 'Create a company on this computer'), hint: t('يصبح هذا الجهاز الكمبيوتر الرئيسي ويعمل بدون إنترنت بعد الإنشاء.', 'This becomes the main computer and works without internet after creation.'), available: Boolean(licenseStatus && canSetUpLocal), reason: licenseStatus?.mode === 'online' ? onlineOnly : assigned, run: () => setWizard('local') },
+    { key: 'lan', icon: Network, title: t('الانضمام إلى الكمبيوتر الرئيسي للمكتب', 'Join the office’s main computer'), hint: t('استخدم رمز الربط من الكمبيوتر الرئيسي على نفس الشبكة.', 'Use the pairing code from the main computer on the same network.'), available: Boolean(licenseStatus && canJoinLan), reason: licenseStatus?.mode === 'online' ? onlineOnly : assigned, run: () => setLan(true) },
+    { key: 'restore', icon: ArchiveRestore, title: t('استرجاع شركة موجودة', 'Restore an existing company'), hint: t('اختر نسخة احتياطية، وتُفحص قبل الاستيراد، ثم سجّل الدخول ببياناتك المعتادة.', 'Choose a backup; it is checked before import, then sign in with your usual credentials.'), available: Boolean(licenseStatus && canSetUpLocal), reason: licenseStatus?.mode === 'online' ? onlineOnly : assigned, run: () => setImporting(true) },
+  ]
 
   return (
     <div className="grid h-full place-items-center overflow-auto p-6" style={{ background: 'var(--paper)' }}>
@@ -61,9 +73,22 @@ export function CompanyPicker() {
           {profiles === null ? (
             <div className="p-8 muted">…</div>
           ) : sorted.length === 0 ? (
-            <div className="p-8">
-              <div className="text-[15px] font-semibold">{t('لا توجد شركات بعد', 'No companies yet')}</div>
-              <p className="muted mt-1 mb-0">{isDesktop ? t('أنشئ شركة على هذا الجهاز للعمل بدون إنترنت، أو اتصل بخادم الشركة ليعمل عدة مستخدمين معاً.', 'Create a company on this PC to work offline, or connect to your company server so several people can work together.') : t('اتصل بخادم الشركة للبدء.', 'Connect to your company server to start.')}</p>
+            <div className="p-5 sm:p-6">
+              <div className="text-[15px] font-semibold">{t('كيف ستعمل على هذا الجهاز؟', 'How will you work on this computer?')}</div>
+              <p className="muted mt-1 mb-4 text-[13px]">{t('الشركة الأونلاين تحتاج اتصالاً بالإنترنت ويمكن فتحها من أي جهاز أو متصفح. الشركة المحلية تعمل على هذا الكمبيوتر ويمكن لأجهزة المكتب الاتصال به عبر الشبكة المحلية.', 'An online company needs an internet connection and can be opened from any computer or browser. A local company runs on this computer, and office computers can connect to it over the local network.')}</p>
+              <ul className="m-0 grid list-none gap-2 p-0">
+                {choices.map((choice) => (
+                  <li key={choice.key}>
+                    <button type="button" className="task-choice" disabled={!choice.available} onClick={choice.run} aria-describedby={`choice-${choice.key}`}>
+                      <choice.icon size={18} aria-hidden />
+                      <span className="min-w-0 flex-1 text-start">
+                        <span className="block font-semibold">{choice.title}</span>
+                        <span id={`choice-${choice.key}`} className="muted block text-[12px]">{choice.available ? choice.hint : choice.reason}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           ) : (
             <ul className="m-0 list-none p-0">
@@ -110,18 +135,18 @@ export function CompanyPicker() {
             </ul>
           )}
           <div className="flex flex-wrap gap-2 p-4" style={{ background: 'var(--sheet-2)' }}>
-            {isDesktop && licenseStatus && canSetUpLocal && <Button onClick={() => setImporting(true)}>{t('استيراد شركة سابقة', 'Import existing company')}</Button>}
+            {!empty && isDesktop && licenseStatus && canSetUpLocal && <Button onClick={() => setImporting(true)}>{t('استيراد شركة سابقة', 'Import existing company')}</Button>}
             {isDesktop && <Button onClick={() => setLicense(true)}>{t('ترخيص التطبيق', 'Application license')}</Button>}
-            {isDesktop && licenseStatus && canSetUpLocal && (
+            {!empty && isDesktop && licenseStatus && canSetUpLocal && (
               <Button icon={Plus} onClick={() => setWizard('local')}>
                 {t('شركة جديدة على هذا الجهاز', 'New company on this PC')}
               </Button>
             )}
-            {isDesktop && licenseStatus && canSetUpOnline && <Button icon={Plus} variant="primary" onClick={() => setWizard('server')}>{t('تسجيل شركة أونلاين', 'Register an online company')}</Button>}
-            {(!isDesktop || empty && (canSetUpOnline || licenseStatus?.assignment?.mode === 'online')) && <Button icon={Server} onClick={() => setServer('new')}>
+            {!empty && isDesktop && licenseStatus && canSetUpOnline && <Button icon={Plus} variant="primary" onClick={() => setWizard('server')}>{t('تسجيل شركة أونلاين', 'Register an online company')}</Button>}
+            {!empty && !isDesktop && <Button icon={Server} onClick={() => setServer('new')}>
               {t('الاتصال بشركة أونلاين موجودة', 'Connect to an existing online company')}
             </Button>}
-            {isDesktop && licenseStatus?.mode !== 'online' && (empty && unassigned || profiles?.[0]?.mode === 'lan' || empty && licenseStatus?.assignment?.mode === 'offline' && licenseStatus.offlineSlots === 0) && <Button icon={Server} onClick={()=>setLan(true)}>{t('الاتصال بالكمبيوتر الرئيسي','Connect to the main computer')}</Button>}
+            {!empty && isDesktop && licenseStatus?.mode !== 'online' && profiles?.[0]?.mode === 'lan' && <Button icon={Server} onClick={()=>setLan(true)}>{t('الاتصال بالكمبيوتر الرئيسي','Connect to the main computer')}</Button>}
           </div>
         </div>
         {phase === 'opening' && opening?.mode === 'local' && <p className="muted mt-3 text-center">{t('يتم تشغيل قاعدة بيانات الشركة وتحديثها…', 'Starting and updating the company database…')}</p>}

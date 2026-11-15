@@ -81,6 +81,10 @@ class SettingsController extends ApiController
             && StockMove::query()->exists()) {
             return response()->json(['message' => __('erp.costing_method_locked'), 'code' => 'costing_locked'], 422);
         }
+        if (array_key_exists('company.name', $values)) {
+            // One company name; the legacy English setting always mirrors it.
+            $values['company.name_en'] = $values['company.name'];
+        }
         $settings->setMany($values);
         $audit->record('settings', null, implode(', ', array_keys($values)));
 

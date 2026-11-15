@@ -15,9 +15,9 @@ type Entity = ImportEntity
 
 const COLUMNS: Record<Entity, string[]> = {
   'customer-units': ['unit_code', 'customer_code', 'product_code', 'profile_name', 'profile_version', 'serial_number', 'address', 'purchased_on', 'installed_on', 'warranty_starts_on', 'warranty_ends_on', 'notes'],
-  products: ['code', 'name', 'name_en', 'type', 'category_code', 'unit', 'barcode', 'sale_price', 'min_sale_price', 'purchase_price', 'reorder_level', 'vat_rate', 'track_batches', 'track_serials'],
-  customers: ['code', 'name', 'name_en', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'credit_limit', 'payment_terms_days', 'subject_to_wht'],
-  suppliers: ['code', 'name', 'name_en', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'payment_terms_days', 'subject_to_wht'],
+  products: ['code', 'name', 'type', 'category_code', 'unit', 'barcode', 'sale_price', 'min_sale_price', 'purchase_price', 'reorder_level', 'vat_rate', 'track_batches', 'track_serials'],
+  customers: ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'credit_limit', 'payment_terms_days', 'subject_to_wht'],
+  suppliers: ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'payment_terms_days', 'subject_to_wht'],
 }
 
 /**

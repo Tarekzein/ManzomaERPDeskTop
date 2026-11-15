@@ -39,7 +39,7 @@ export default function PartyList() {
         </>}
         csvName={role === 'customer' ? 'customers' : 'suppliers'}
         csv={[
-          { header: 'code', value: (r: any) => r.code }, { header: 'name', value: (r: any) => r.name }, { header: 'name_en', value: (r: any) => r.name_en },
+          { header: 'code', value: (r: any) => r.code }, { header: 'name', value: (r: any) => r.name },
           { header: 'mobile', value: (r: any) => r.mobile }, { header: 'phone', value: (r: any) => r.phone }, { header: 'city', value: (r: any) => r.city },
           { header: 'tax_number', value: (r: any) => r.tax_number }, { header: 'credit_limit', value: (r: any) => r.credit_limit }, { header: 'balance', value: (r: any) => r.balance },
         ]}

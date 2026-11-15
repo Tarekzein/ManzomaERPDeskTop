@@ -1,4 +1,4 @@
-import type { CompanyProfile, DesktopPreferences, ErpBridge, MenuCommand } from '@shared/types'
+import type { CompanyProfile, DesktopPreferences, ErpBridge, MenuCommand, RuntimeCapabilities } from '@shared/types'
 import { serverSettings } from '@shared/serverSettings'
 
 declare global {
@@ -6,11 +6,25 @@ declare global {
     erp?: ErpBridge
   }
 }
+declare const __ERP_WEB__: boolean | undefined
 
 export const isDesktop = typeof window !== 'undefined' && Boolean(window.erp)
 
+/**
+ * Production browser build (npm run build:web): the company comes from the
+ * URL (/app/{slug}) and every request goes to this page's own HTTPS origin.
+ */
+export const isProductionWeb = !isDesktop && typeof __ERP_WEB__ !== 'undefined' && Boolean(__ERP_WEB__)
+
+/** Company slug of a production browser URL: /app/{slug}/... */
+export function browserCompanySlug(path = typeof location === 'undefined' ? '' : location.pathname): string | null {
+  const match = /^\/app\/([a-z0-9_]{2,40})(?:\/|$)/.exec(path)
+  return match ? match[1] : null
+}
+
 const PREFS_KEY = 'erp.prefs'
-const memoryDrafts = new Map<string, unknown>()
+const memoryDrafts = new Map<string, string>()
+const memoryTokens = new Map<string, string>()
 const PROFILES_KEY = 'erp.profiles'
 
 function read<T>(key: string, fallback: T): T {
@@ -29,6 +43,58 @@ function write(key: string, value: unknown): void {
     // storage unavailable
   }
 }
+
+/** Recoverable browser drafts in IndexedDB. Keys already carry server, company and user. */
+const draftStore = (() => {
+  let opening: Promise<IDBDatabase> | null = null
+  const open = () => {
+    if (typeof indexedDB === 'undefined') return Promise.reject(new Error('IndexedDB unavailable'))
+    opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('manzoma-drafts', 1)
+      request.onupgradeneeded = () => { request.result.createObjectStore('drafts') }
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => { opening = null; reject(request.error ?? new Error('IndexedDB unavailable')) }
+      request.onblocked = () => { opening = null; reject(new Error('IndexedDB blocked')) }
+    })
+    return opening
+  }
+  const run = async <T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest): Promise<T> => {
+    const db = await open()
+    return new Promise<T>((resolve, reject) => {
+      const tx = db.transaction('drafts', mode)
+      const request = action(tx.objectStore('drafts'))
+      tx.oncomplete = () => resolve(request.result as T)
+      tx.onerror = () => reject(tx.error ?? request.error ?? new Error('Draft storage failed'))
+      tx.onabort = () => reject(tx.error ?? new Error('Draft storage failed'))
+    })
+  }
+  const validKey = (key: string) => { if (typeof key !== 'string' || key.length > 500) throw new Error('Invalid draft key') }
+  return {
+    async get(key: string): Promise<unknown | null> {
+      validKey(key)
+      const current = memoryDrafts.get(key)
+      if (current) return JSON.parse(current)
+      try {
+        const stored = await run<string | undefined>('readonly', (store) => store.get(key))
+        return stored ? JSON.parse(stored) : null
+      } catch { return null }
+    },
+    async set(key: string, value: unknown): Promise<{ persisted: boolean }> {
+      validKey(key)
+      // Never keep credentials in browser storage.
+      const json = JSON.stringify(value, (name, item) => /password|token|secret|csrf/i.test(name) ? undefined : item)
+      if (json.length > 2 * 1024 * 1024) throw new Error('Draft exceeds size limit')
+      memoryDrafts.set(key, json)
+      try { await run('readwrite', (store) => store.put(json, key)); return { persisted: true } }
+      catch { return { persisted: false } }
+    },
+    async remove(key: string): Promise<void> {
+      validKey(key)
+      memoryDrafts.delete(key)
+      try { await run('readwrite', (store) => store.delete(key)) } catch { /* nothing stored */ }
+    },
+  }
+})()
 
 const defaultPrefs: DesktopPreferences = {
   locale: 'ar',
@@ -82,12 +148,25 @@ function webBridge(): ErpBridge {
     setTimeout(() => URL.revokeObjectURL(url), 2000)
   }
 
+  const capabilities: RuntimeCapabilities = {
+    runtime: 'browser', deviceLicensing: false, localCompanies: false, lanHosting: false, printerSelection: false, silentPrinting: false,
+    directPdf: false, nativeBackup: false, fileSystemAccess: false, editableServer: !isProductionWeb, drafts: typeof indexedDB === 'undefined' ? 'memory' : 'indexeddb', companyConversion: false,
+  }
   return {
-    isDesktop: true,
+    isDesktop: false,
+    capabilities,
+    conversion: { preflight: notDesktop, start: notDesktop, status: async () => null, commit: notDesktop, cancel: notDesktop, onProgress: () => () => undefined },
     lan: {status:async()=>({enabled:false,urls:[],port:9443}),configure:notDesktop,invitation:notDesktop},
-    licensing: { status: async () => ({ required: false, valid: true }), request: notDesktop, activate: notDesktop, import: notDesktop, refresh: notDesktop, headers: async () => ({}) },
+    // Browsers never hold a device certificate. The server checks the company's online license on every
+    // request; only the development renderer (no production build flag) skips the desktop license gate.
+    licensing: {
+      status: async () => isProductionWeb
+        ? { required: true, valid: false, error: 'Device activation is part of the desktop application. Browser access is checked by the server for your company.' }
+        : { required: false, valid: true },
+      request: notDesktop, activate: notDesktop, import: notDesktop, refresh: notDesktop, headers: async () => ({}),
+    },
     app: {
-      info: async () => ({ version: 'web', platform: navigator.platform, isDev: true, userData: '', electron: '' }),
+      info: async () => ({ version: 'web', platform: navigator.platform, isDev: !isProductionWeb, userData: '', electron: '' }),
       diagnostics: async () => ({ platform: 'browser', userAgent: navigator.userAgent }),
       quit: async () => window.close(),
     },
@@ -121,22 +200,19 @@ function webBridge(): ErpBridge {
       },
     },
     backend: { status: async () => ({ profileId: null, state: 'running' }), logs: async () => '' },
+    // Development bearer tokens stay in memory only; production browsers use HttpOnly session cookies.
     auth: {
-      getToken: async (id) => sessionStorage.getItem(`erp.token.${id}`),
-      setToken: async (id, token) => sessionStorage.setItem(`erp.token.${id}`, token),
-      clearToken: async (id) => sessionStorage.removeItem(`erp.token.${id}`),
+      getToken: async (id) => memoryTokens.get(id) ?? null,
+      setToken: async (id, token) => { memoryTokens.set(id, token) },
+      clearToken: async (id) => { memoryTokens.delete(id) },
     },
-    drafts: {
-      get: async (key) => memoryDrafts.get(key) ?? null,
-      set: async (key, value) => { memoryDrafts.set(key, structuredClone(value)); return { persisted: false } },
-      remove: async (key) => { memoryDrafts.delete(key) },
-    },
+    drafts: draftStore,
     print: {
       printers: async () => [],
       html: async (r) => printIframe(r.html),
       pdf: async (r) => printIframe(r.html),
     },
-    backup: { exportTo: async () => ({ ok: false, error: 'Desktop only' }), restore: async () => ({ ok: false, error: 'Desktop only' }), openFolder: async () => undefined },
+    backup: { exportTo: async () => ({ ok: false, error: 'Desktop only' }), restore: async () => ({ ok: false, error: 'Desktop only' }), openFolder: notDesktop },
     prefs: {
       get: async () => ({ ...defaultPrefs, ...read<Partial<DesktopPreferences>>(PREFS_KEY, {}) }),
       set: async (patch) => {

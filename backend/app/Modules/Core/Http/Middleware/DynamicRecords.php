@@ -4,6 +4,7 @@ namespace App\Modules\Core\Http\Middleware;
 
 use App\Modules\Core\Services\DynamicFormService;
 use App\Modules\Core\Services\FormRegistry;
+use App\Support\CompanyPath;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,7 @@ class DynamicRecords
 {
     public static function resolve(Request $request): ?array
     {
-        $path = trim($request->path(), '/');
+        $path = CompanyPath::api($request);
         if ($path === 'api/maintenance/profiles') {
             return ['maintenance-profiles', null, null];
         }

@@ -6,7 +6,7 @@ import { Button, Field, Input } from '@/components/ui'
 
 export function Login() {
   const t = useT()
-  const { info, profile, login, close } = useSession()
+  const { info, profile, login, close, browser } = useSession()
   const prefs = usePrefs((s) => s.prefs)
   const update = usePrefs((s) => s.update)
   const [username, setUsername] = useState(localStorage.getItem(`erp.lastUser.${profile?.id}`) ?? '')
@@ -56,7 +56,7 @@ export function Login() {
         <div className="mt-5 flex items-center justify-between text-[12px]">
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => void close()}>
             <ArrowRight size={13} style={{ transform: document.dir === 'ltr' ? 'rotate(180deg)' : undefined }} />
-            {t('العودة لاتصال الشركة', 'Back to company connection')}
+            {browser ? t('شركة أخرى', 'Another company') : t('العودة لاتصال الشركة', 'Back to company connection')}
           </button>
           <button type="button" className="btn btn-ghost btn-sm" lang={prefs?.locale === 'ar' ? 'en' : 'ar'} onClick={() => update({ locale: prefs?.locale === 'ar' ? 'en' : 'ar' })}>
             <Languages size={13} />

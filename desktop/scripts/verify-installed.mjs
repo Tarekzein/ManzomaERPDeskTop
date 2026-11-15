@@ -131,7 +131,7 @@ try {
   await click('Products & stock');await click('New item');await fill('Item name','Packaged fixture filter');await fill('Code','PKG-FILTER');await click('Save')
   await wait(`(async()=>{const status=await window.erp.backend.status();const token=await window.erp.auth.getToken(status.profileId);const headers=await window.erp.licensing.headers('GET','/api/products');const response=await fetch(status.baseUrl+'/api/products?search=PKG-FILTER',{headers:{...headers,Authorization:'Bearer '+token}});return response.ok && (await response.json()).data.some(row=>row.code==='PKG-FILTER')})()`)
   await click('Back');await click('New item');await fill('Item name','Recover packaged workspace draft')
-  await js(`(()=>{const select=document.querySelector('.area-view-picker select');select.value='/inventory/stock';select.dispatchEvent(new Event('change',{bubbles:true}))})()`)
+  await js(`(()=>{document.querySelector('.area-tab[data-path="/inventory/stock"]').click()})()`)
   await wait(`document.querySelector('[role=dialog]')?.textContent.includes('Keep your changes')`);await click('Save draft');await wait(`!document.querySelector('[role=dialog]')`)
   await js('window.erp.profiles.close()');results.push('Offline company creation, product save, setup guide and local automation')
   const localProfile = (await js('window.erp.profiles.list()')).find(profile => profile.mode === 'local')

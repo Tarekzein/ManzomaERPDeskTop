@@ -4,9 +4,9 @@ namespace App\Control\Services;
 
 use App\Control\Models\License;
 use App\Control\Models\LicensedDevice;
-use App\Modules\Core\Http\Middleware\SelectCompany;
 use App\Modules\Core\Services\InstallService;
 use App\Modules\Core\Services\SettingsService;
+use App\Support\CompanyRegistry;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\PermissionRegistrar;
@@ -128,29 +128,8 @@ class CompanyRegistrationService
 
     private function publish(string $slug, string $name): void
     {
-        $path = config('erp.companies_registry');
-        if (! is_dir(dirname($path))) {
-            mkdir(dirname($path), 0750, true);
-        }
-        $lock = fopen($path.'.lock', 'c');
-        if (! $lock || ! flock($lock, LOCK_EX)) {
-            throw new \RuntimeException('Cannot lock the company registry.');
-        }
-        try {
-            if (is_file($path) && ! is_array(json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR))) {
-                throw new \RuntimeException('The company registry is invalid. Restore it before registration.');
-            }
-            $companies = SelectCompany::companies();
-            if (! collect($companies)->contains('slug', $slug)) {
-                $companies[] = ['slug' => $slug, 'name' => $name];
-            }
-            $temporary = tempnam(dirname($path), '.company-registry-');
-            if ($temporary === false || file_put_contents($temporary, json_encode($companies, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)) === false || ! rename($temporary, $path)) {
-                throw new \RuntimeException('Cannot publish the company registry.');
-            }
-        } finally {
-            flock($lock, LOCK_UN);
-            fclose($lock);
+        if (! CompanyRegistry::entry($slug)) {
+            CompanyRegistry::put(['slug' => $slug, 'name' => $name]);
         }
     }
 }

@@ -5,6 +5,7 @@ namespace App\Modules\Core\Http\Controllers;
 use App\Models\User;
 use App\Modules\Core\Services\AuditService;
 use App\Support\ApiController;
+use App\Web\BrowserSessions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -51,6 +52,9 @@ class AuthController extends ApiController
     public function logout(Request $request)
     {
         $request->user()->currentAccessToken()?->delete();
+        if ($session = BrowserSessions::current($request)) {
+            app(BrowserSessions::class)->revoke($session->id);
+        }
 
         return response()->json(['ok' => true]);
     }
@@ -94,6 +98,14 @@ class AuthController extends ApiController
         $user->update(['password' => $data['password']]);
         // Sign out other devices.
         $user->tokens()->where('id', '!=', $user->currentAccessToken()?->id)->delete();
+        // Other browser sessions end; the browser session making the change stays signed in.
+        $current = BrowserSessions::current($request);
+        if ($slug = BrowserSessions::companyOf($request)) {
+            app(BrowserSessions::class)->revokeUser($slug, $user->id, $current?->id);
+        }
+        if ($current) {
+            app(BrowserSessions::class)->rebind($current->id, $user->refresh());
+        }
 
         return response()->json(['ok' => true]);
     }

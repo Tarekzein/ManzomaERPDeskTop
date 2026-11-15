@@ -6,7 +6,7 @@ import { api } from '@/lib/api'
 import { invalidate, useApi } from '@/lib/query'
 import { date, datetime, today } from '@/lib/format'
 import { statusLabel } from '@/lib/docTypes'
-import { nameOf, useT } from '@/store/prefs'
+import { nameOf, tr, useT } from '@/store/prefs'
 import { can } from '@/store/session'
 import { navigate } from '@/store/workspace'
 import { useTab, useTabTitle } from '@/workspace/TabContext'
@@ -18,6 +18,17 @@ import { Stamp } from '@/components/Status'
 interface Action { key: string; label: string; icon: LucideIcon; needs?: 'bank' | 'supplier'; danger?: boolean; hint: string }
 
 /** One cheque: details, history, and the next steps its status allows. */
+/** Cheque history stores the action taken; show it in the reader's language. */
+const CHEQUE_EVENTS: Record<string, [string, string]> = {
+  received: ['استلام الشيك', 'Cheque received'], issued: ['إصدار الشيك', 'Cheque issued'], deposit: ['إيداع بالبنك', 'Deposited at the bank'],
+  collect: ['تحصيل', 'Collected'], bounce: ['ارتداد', 'Bounced'], return: ['إرجاع للعميل', 'Returned'], endorse: ['تظهير', 'Endorsed'],
+  clear: ['صرف', 'Cleared'], cancel: ['إلغاء', 'Cancelled'],
+}
+function chequeEventLabel(event: string): string {
+  const label = CHEQUE_EVENTS[event]
+  return label ? tr(label[0], label[1]) : statusLabel(event)
+}
+
 export default function ChequeView() {
   const t = useT()
   const { params } = useTab()
@@ -70,7 +81,7 @@ export default function ChequeView() {
               <li key={e.id} className="flex gap-3 px-4 py-2.5" style={{ borderBottom: '1px solid var(--rule)' }}>
                 <span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: 'var(--ledger)' }} />
                 <div className="flex-1">
-                  <div className="font-medium">{statusLabel(e.event)}</div>
+                  <div className="font-medium">{chequeEventLabel(e.event)}</div>
                   <div className="muted text-[12px]"><span className="num">{date(e.date)}</span>{e.cash_account ? ` · ${e.cash_account.name}` : ''}{e.user ? ` · ${e.user.name}` : ''}{e.note ? ` · ${e.note}` : ''}</div>
                 </div>
                 <span className="muted num text-[11px]">{datetime(e.created_at)}</span>

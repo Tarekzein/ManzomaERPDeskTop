@@ -40,7 +40,7 @@ export default function Products() {
         </>}
         csvName="items"
         csv={[
-          { header: 'code', value: (r: any) => r.code }, { header: 'name', value: (r: any) => r.name }, { header: 'name_en', value: (r: any) => r.name_en },
+          { header: 'code', value: (r: any) => r.code }, { header: 'name', value: (r: any) => r.name },
           { header: 'category', value: (r: any) => r.category?.name }, { header: 'unit', value: (r: any) => r.base_unit?.name }, { header: 'sale_price', value: (r: any) => r.sale_price },
           { header: 'on_hand', value: (r: any) => r.on_hand }, ...(showCost ? [{ header: 'avg_cost', value: (r: any) => r.avg_cost }] : []),
         ]}

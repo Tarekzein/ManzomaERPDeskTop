@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MENU, QUICK_ACTIONS, matchRoute, menuItemVisible } from '../src/renderer/src/workspace/routes'
+import { normalizePath } from '../src/renderer/src/workspace/areas'
 import { newRequestPath, requestVisitPath, serviceEditorDefaults, serviceLabel, unitPath } from '../src/renderer/src/features/service/workflow'
 import { sourceLink } from '../src/renderer/src/lib/docTypes'
 import Dashboard from '../src/renderer/src/features/dashboard/Dashboard'
@@ -31,7 +32,10 @@ describe('Daily water-filter workspace', () => {
   it('places all modules in the normal menu with no Advanced entry', () => {
     expect(MENU.map((group) => group.key)).toEqual(['today', 'customers', 'sales', 'inventory', 'purchasing', 'service', 'money', 'reports', 'settings'])
     const paths = [...MENU.flatMap((group) => group.items), ...QUICK_ACTIONS].map((item) => item.path)
-    for (const path of ['/crm/pipeline', '/finance/journals', '/forms/studio', '/service/profiles', '/service/reports', '/reports/overview']) expect(paths).toContain(path)
+    // Sales opportunities were removed: customers are added directly or while selling.
+    expect(paths).not.toContain('/crm/pipeline')
+    expect(normalizePath('/crm/pipeline')).toBe('/parties/customers')
+    for (const path of ['/finance/journals', '/forms/studio', '/service/profiles', '/service/reports', '/reports/overview']) expect(paths).toContain(path)
     expect(paths).not.toContain('/advanced')
     expect(matchRoute('/reports/overview')?.route.pattern).toBe('/reports/overview')
     expect(matchRoute('/finance/journals/7')).not.toBeNull()

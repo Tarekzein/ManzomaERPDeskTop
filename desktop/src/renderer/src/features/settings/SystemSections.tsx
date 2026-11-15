@@ -8,7 +8,8 @@ import { Archive, CalendarRange, Download, FolderOpen, Lock, Plus, RotateCcw, Sa
 import { api } from '@/lib/api'
 import { invalidate, useApi } from '@/lib/query'
 import { date, datetime, money, round2, startOfYear, today, toNumber } from '@/lib/format'
-import { isDesktop, platform } from '@/lib/platform'
+import { platform } from '@/lib/platform'
+import { auditActionLabel, auditDescription, auditRecordLabel } from '@/lib/auditLabels'
 import { useT } from '@/store/prefs'
 import { can, useSession } from '@/store/session'
 import { navigate, useWorkspace } from '@/store/workspace'
@@ -155,7 +156,7 @@ export function BackupSection() {
   const { data, isLoading, error, refetch } = useApi<any>(can('backup.manage') ? '/backups' : null)
   const [busy, setBusy] = useState(false)
   const profile = useSession((s) => s.profile)
-  const local = isDesktop && profile?.mode === 'local'
+  const local = platform.capabilities.nativeBackup && profile?.mode === 'local'
   return (
     <div className="grid gap-4">
       <Sheet title={<span className="inline-flex items-center gap-2"><Archive size={15} />{t('النسخ الاحتياطي', 'Backups')}</span>} actions={<div className="flex gap-2">
@@ -171,7 +172,7 @@ export function BackupSection() {
           try { await api.post('/backups'); toast.success(t('تم إنشاء نسخة احتياطية', 'Backup created')); void refetch() } catch (e: any) { toast.error(e.message) } finally { setBusy(false) }
         }}>{t('نسخة الآن', 'Back up now')}</Button>
       </div>}>
-        <p className="muted m-0 px-4 pt-3 text-[13px]">{local ? t('تُنشأ نسخة تلقائياً عند إغلاق البرنامج ويُحتفظ بآخر النسخ حسب إعدادات سطح المكتب. احفظ نسخة خارج الجهاز بانتظام.', 'A backup is made automatically when the app closes and the latest ones are kept per your desktop settings. Keep a copy off this computer regularly.') : t('النسخ على الخادم. نزّل نسخة واحفظها في مكان آمن.', 'Backups live on the server. Download one and keep it somewhere safe.')}</p>
+        <p className="muted m-0 px-4 pt-3 text-[13px]">{local ? t('تُنشأ نسخة تلقائياً عند إغلاق البرنامج ويُحتفظ بآخر النسخ حسب إعدادات سطح المكتب. احفظ نسخة خارج الجهاز بانتظام.', 'A backup is made automatically when the app closes and the latest ones are kept per your desktop settings. Keep a copy off this computer regularly.') : t('النسخ على الخادم. نزّل نسخة واحفظها في مكان آمن. استرجاع نسخة على الخادم يتم بواسطة مسؤول الخادم حتى لا تُستبدل بيانات يعمل عليها مستخدمون آخرون.', 'Backups live on the server. Download one and keep it somewhere safe. Restoring a server backup is done by the server administrator so that data other users are working on is never replaced.')}</p>
         {isLoading ? <Spinner /> : error ? <ErrorBox error={error} /> : (
           <table className="ledger">
             <thead><tr><th>{t('الملف', 'File')}</th><th>{t('التاريخ', 'Date')}</th><th className="amount">{t('الحجم', 'Size')}</th><th style={{ width: 60 }} /></tr></thead>
@@ -196,11 +197,6 @@ export function BackupSection() {
 }
 
 // ─── Audit log ─────────────────────────────────────────────────────────
-const ACTIONS: Record<string, [string, string]> = {
-  created: ['إنشاء', 'Created'], updated: ['تعديل', 'Updated'], deleted: ['حذف', 'Deleted'], posted: ['ترحيل', 'Posted'], voided: ['إلغاء', 'Voided'],
-  login: ['دخول', 'Signed in'], logout: ['خروج', 'Signed out'], login_failed: ['محاولة دخول فاشلة', 'Failed sign-in'], settings: ['إعدادات', 'Settings'],
-  override: ['تجاوز صلاحية', 'Override'], received: ['استلام', 'Received'], count_started: ['بدء جرد', 'Count started'], closed: ['إقفال', 'Closed'],
-}
 export function AuditSection() {
   const t = useT()
   const [range, setRange] = useState({ from: today(), to: today() })
@@ -220,9 +216,9 @@ export function AuditSection() {
           <DataTable rows={data?.data} loading={isLoading} compact columns={[
             { key: 'created_at', header: t('الوقت', 'Time'), width: 150, render: (r: any) => <span className="num">{datetime(r.created_at)}</span> },
             { key: 'user', header: t('المستخدم', 'User'), width: 140, render: (r: any) => r.user?.name ?? '—' },
-            { key: 'action', header: t('العملية', 'Action'), width: 140, render: (r: any) => <Pill tone={r.action === 'override' || r.action === 'login_failed' || r.action === 'voided' ? 'red' : undefined}>{t(...(ACTIONS[r.action] ?? [r.action, r.action]))}</Pill> },
-            { key: 'type', header: t('السجل', 'Record'), width: 160, render: (r: any) => <span className="muted">{r.auditable_type ? `${r.auditable_type.split('\\').pop()} #${r.auditable_id}` : ''}</span> },
-            { key: 'description', header: t('التفاصيل', 'Details'), render: (r: any) => r.description },
+            { key: 'action', header: t('العملية', 'Action'), width: 140, render: (r: any) => <Pill tone={r.action === 'override' || r.action === 'login_failed' || r.action === 'voided' ? 'red' : undefined}>{auditActionLabel(r.action)}</Pill> },
+            { key: 'type', header: t('السجل', 'Record'), width: 160, render: (r: any) => <span className="muted">{auditRecordLabel(r.auditable_type, r.auditable_id)}</span> },
+            { key: 'description', header: t('التفاصيل', 'Details'), render: (r: any) => auditDescription(r.action, r.description) },
             { key: 'ip', header: 'IP', width: 110, render: (r: any) => <span className="num muted">{r.ip_address}</span> },
           ]} />
           {data?.last_page > 1 && <Pager page={page} lastPage={data.last_page} total={data.total} onPage={setPage} />}

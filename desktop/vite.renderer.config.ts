@@ -9,7 +9,7 @@ import tailwindcss from '@tailwindcss/vite'
  * instead of the desktop bridge). Used for end-to-end tests and quick UI work.
  */
 export default defineConfig(({ mode }) => ({
-  define: { __ERP_SERVER_DEFAULTS__: JSON.stringify(resolveServerSettings(mode, loadEnv(mode, __dirname, ''))) },
+  define: { __ERP_SERVER_DEFAULTS__: JSON.stringify(resolveServerSettings(mode, loadEnv(mode, __dirname, ''))), __ERP_WEB__: 'false' },
   root: 'src/renderer',
   base: './',
   resolve: { alias: { '@': resolve(__dirname, 'src/renderer/src'), '@shared': resolve(__dirname, 'src/shared') } },

@@ -3,9 +3,15 @@
 use App\Control\Http\ControlLocale;
 use App\Control\Http\EnforceLicense;
 use App\Modules\Core\Http\Middleware\DynamicRecords;
+use App\Modules\Core\Http\Middleware\RejectWritesWhileFrozen;
 use App\Modules\Core\Http\Middleware\SelectCompany;
 use App\Modules\Core\Http\Middleware\SetLocale;
 use App\Support\BusinessException;
+use App\Support\CompanyPath;
+use App\Web\Http\EnforceBrowserLicense;
+use App\Web\Http\ResolveBrowserCompany;
+use App\Web\Http\WebAppController;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
@@ -37,18 +43,32 @@ $app = Application::configure(basePath: dirname(__DIR__))
         web: __DIR__.'/../routes/web.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
+        then: function () {
+            // Browser access shares routes/company.php with the desktop /api prefix.
+            Route::prefix('app/{companySlug}/api')->where(['companySlug' => '[a-z0-9_]{2,40}'])
+                ->middleware([SetLocale::class, ResolveBrowserCompany::class, EnforceBrowserLicense::class, 'throttle:browser'])
+                ->group(__DIR__.'/../routes/browser.php');
+            // SPA fallback: never captures API, asset or /control requests.
+            Route::get('app', WebAppController::class);
+            Route::get('app/{companySlug}/{path?}', WebAppController::class)
+                ->where(['companySlug' => '[a-z0-9_]{2,40}', 'path' => '^(?!api(?:/|$)).*$']);
+        },
     )
     ->withCommands([__DIR__.'/../app/Modules/Core/Console'])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trimStrings(except: ['adminPassword']);
         $middleware->web(append: [ControlLocale::class]);
-        $middleware->api(prepend: [SetLocale::class, EnforceLicense::class, SelectCompany::class]);
+        $middleware->api(prepend: [SetLocale::class, EnforceLicense::class, SelectCompany::class, RejectWritesWhileFrozen::class]);
         $middleware->api(append: [DynamicRecords::class]);
         $middleware->redirectGuestsTo(fn () => null);
+        if ($proxies = env('TRUSTED_PROXIES')) {
+            // Needed behind a TLS-terminating proxy so browser cookies are marked Secure.
+            $middleware->trustProxies(at: $proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
+        }
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->respond(function ($response, $error, Request $request) {
-            if (! $request->is('api/*') || ! $response instanceof JsonResponse) {
+            if (! CompanyPath::isApi($request) || ! $response instanceof JsonResponse) {
                 return $response;
             }
             $data = $response->getData(true);
@@ -73,7 +93,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
             return $response;
         });
 
-        $exceptions->shouldRenderJsonWhen(fn (Request $request) => $request->is('api/*') || $request->expectsJson());
+        $exceptions->shouldRenderJsonWhen(fn (Request $request) => CompanyPath::isApi($request) || $request->expectsJson());
 
         $exceptions->render(fn (BusinessException $e) => response()->json([
             'message' => $e->getMessage(),
@@ -81,7 +101,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
             'context' => $e->context,
         ], $e->status));
 
-        $exceptions->render(fn (AuthenticationException $e, Request $request) => ($request->is('api/*') || $request->expectsJson()) ? response()->json([
+        $exceptions->render(fn (AuthenticationException $e, Request $request) => (CompanyPath::isApi($request) || $request->expectsJson()) ? response()->json([
             'message' => __('erp.unauthenticated'),
             'code' => 'unauthenticated',
         ], 401) : null);
@@ -95,7 +115,7 @@ $app = Application::configure(basePath: dirname(__DIR__))
         });
 
         $exceptions->render(function (QueryException $e, Request $request) {
-            if (! $request->is('api/*')) {
+            if (! CompanyPath::isApi($request)) {
                 return null;
             }
             // Foreign key violations surface as a friendly "in use" message.

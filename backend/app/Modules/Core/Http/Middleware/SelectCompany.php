@@ -4,6 +4,7 @@ namespace App\Modules\Core\Http\Middleware;
 
 use App\Modules\Core\Services\SettingsService;
 use App\Modules\Finance\Services\AccountResolver;
+use App\Support\CompanyRegistry;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +35,14 @@ class SelectCompany
             return response()->json(['message' => __('erp.company_unknown'), 'code' => 'company_unknown'], 400);
         }
 
+        self::enter($slug);
+
+        return $next($request);
+    }
+
+    /** Point the default connection, cache prefix and request caches at one registered company. */
+    public static function enter(string $slug): void
+    {
         $connection = config('database.default');
         config(["database.connections.{$connection}.database" => config('erp.company_db_prefix').$slug]);
         config(['cache.prefix' => 'erp_'.$slug.'_']);
@@ -43,8 +52,6 @@ class SelectCompany
         app(PermissionRegistrar::class)->forgetCachedPermissions();
         app(SettingsService::class)->flush();
         app(AccountResolver::class)->flush();
-
-        return $next($request);
     }
 
     /**
@@ -60,12 +67,7 @@ class SelectCompany
      */
     public static function companies(): array
     {
-        $path = config('erp.companies_registry');
-        if (! is_file($path)) {
-            return [];
-        }
-        $data = json_decode((string) file_get_contents($path), true);
-
-        return is_array($data) ? array_values($data) : [];
+        // Companies still being converted are published but not accessible until commit.
+        return CompanyRegistry::active();
     }
 }

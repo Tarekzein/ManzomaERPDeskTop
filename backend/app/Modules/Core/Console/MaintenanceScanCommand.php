@@ -17,6 +17,11 @@ class MaintenanceScanCommand extends Command
 
     public function handle(TenantContext $tenants): int
     {
+        if (config('erp.frozen')) {
+            $this->line('Company is paused while it moves online; no follow-ups generated.');
+
+            return self::SUCCESS;
+        }
         if ($this->option('all') && config('erp.multi_company')) {
             $failed = false;
             foreach (SelectCompany::companies() as $company) {

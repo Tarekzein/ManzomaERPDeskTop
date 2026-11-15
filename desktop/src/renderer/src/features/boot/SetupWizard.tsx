@@ -9,23 +9,30 @@ import { Modal } from '@/components/Dialogs'
 export function SetupWizard({ onClose, onCreated, mode = 'local' }: { mode?: 'local' | 'server'; onClose: () => void; onCreated: (p: CompanyProfile) => void }) {
   const t = useT()
   const locale = usePrefs((s) => s.locale)
-  const [step, setStep] = useState<1 | 2>(1)
+  const [step, setStep] = useState<1 | 2 | 3>(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<CreateLocalCompanyInput>({
-    name: '', nameEn: '', currency: 'EGP', vatRate: 14, taxNumber: '', adminName: '', adminUsername: 'admin', adminPassword: '', locale, demo: false,
+    name: '', currency: 'EGP', vatRate: 14, taxNumber: '', adminName: '', adminUsername: 'admin', adminPassword: '', locale, demo: false,
   })
   const [confirm, setConfirm] = useState('')
   const set = (patch: Partial<CreateLocalCompanyInput>) => setForm((f) => ({ ...f, ...patch }))
 
+  const adminProblem = () => {
+    if (!form.name.trim() || !form.adminName.trim() || !form.adminUsername.trim()) return t('أدخل اسم الشركة والمدير واسم المستخدم.', 'Enter the company name, administrator name and username.')
+    if (!/^[a-zA-Z0-9_.@-]+$/.test(form.adminUsername.trim())) return t('اسم المستخدم يقبل الحروف الإنجليزية والأرقام و . _ - @ فقط.', 'The user name may contain English letters, digits and . _ - @ only.')
+    if (form.adminPassword.length < 6) return t('كلمة المرور 6 أحرف على الأقل.', 'The password needs at least 6 characters.')
+    if (form.adminPassword !== confirm) return t('كلمتا المرور غير متطابقتين.', 'The passwords do not match.')
+    return null
+  }
+  const review = () => { const problem = adminProblem(); setError(problem); if (!problem) setStep(3) }
   const create = async () => {
-    if (!form.name.trim() || !form.adminName.trim() || !form.adminUsername.trim()) return setError(t('أدخل اسم الشركة والمدير واسم المستخدم.', 'Enter the company name, administrator name and username.'))
-    if (form.adminPassword.length < 6) return setError(t('كلمة المرور 6 أحرف على الأقل.', 'The password needs at least 6 characters.'))
-    if (form.adminPassword !== confirm) return setError(t('كلمتا المرور غير متطابقتين.', 'The passwords do not match.'))
+    const problem = adminProblem()
+    if (problem) { setError(problem); setStep(2); return }
     setBusy(true)
     setError(null)
     try {
-      const input = {...form,name:form.name.trim(),nameEn:form.nameEn?.trim(),adminName:form.adminName.trim(),adminUsername:form.adminUsername.trim()}
+      const input = {...form,name:form.name.trim(),adminName:form.adminName.trim(),adminUsername:form.adminUsername.trim()}
       onCreated(await (mode === 'server' ? platform.profiles.createServer(input) : platform.profiles.createLocal(input)))
     } catch (e) {
       setError(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : String(e))
@@ -45,22 +52,29 @@ export function SetupWizard({ onClose, onCreated, mode = 'local' }: { mode?: 'lo
             <Button onClick={onClose}>{t('إلغاء', 'Cancel')}</Button>
             <Button variant="primary" disabled={!form.name.trim()} onClick={() => setStep(2)}>{t('التالي: المدير', 'Next: administrator')}</Button>
           </>
+        ) : step === 2 ? (
+          <>
+            <Button onClick={() => { setError(null); setStep(1) }}>{t('رجوع', 'Back')}</Button>
+            <Button variant="primary" onClick={review}>{t('التالي: المراجعة', 'Next: review')}</Button>
+          </>
         ) : (
           <>
-            <Button onClick={() => setStep(1)} disabled={busy}>{t('رجوع', 'Back')}</Button>
+            <Button onClick={() => setStep(2)} disabled={busy}>{t('رجوع', 'Back')}</Button>
             <Button variant="primary" loading={busy} onClick={create}>{busy ? t('جارٍ إنشاء الشركة…', 'Creating the company…') : t('إنشاء الشركة', 'Create company')}</Button>
           </>
         )
       }
     >
+      <ol className="wizard-steps" aria-label={t('خطوات الإعداد', 'Setup steps')}>
+        {[t('بيانات الشركة', 'Company details'), t('مدير النظام', 'Administrator'), t('المراجعة', 'Review')].map((label, index) => (
+          <li key={label} aria-current={step === index + 1 ? 'step' : undefined} data-done={step > index + 1 || undefined}><span className="num">{index + 1}</span>{label}</li>
+        ))}
+      </ol>
       {error && <div role="alert" className="mb-3 rounded-md p-2" style={{ background: 'var(--red-soft)', color: 'var(--red)' }}>{error}</div>}
       <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">{step === 1 ? (
         <div className="grid grid-cols-2 gap-3">
-          <Field label={t('اسم الشركة بالعربية', 'Company name (Arabic)')} className="col-span-2">
+          <Field label={t('اسم الشركة', 'Company name')} hint={t('اكتبه بالعربية أو بالإنجليزية كما تفضل.', 'Type it in Arabic or English, as you prefer.')} className="col-span-2">
             <Input autoFocus value={form.name} onChange={(e) => set({ name: e.target.value })} placeholder="شركة فلاتر المياه" />
-          </Field>
-          <Field label={t('اسم الشركة بالإنجليزية', 'Company name (English)')} className="col-span-2">
-            <Input value={form.nameEn} onChange={(e) => set({ nameEn: e.target.value })} dir="ltr" />
           </Field>
           <Field label={t('العملة الأساسية', 'Base currency')}>
             <Select value={form.currency} onChange={(e) => set({ currency: e.target.value })} options={[{ value: 'EGP', label: t('جنيه مصري', 'Egyptian pound') }, { value: 'SAR', label: t('ريال سعودي', 'Saudi riyal') }, { value: 'AED', label: t('درهم إماراتي', 'UAE dirham') }, { value: 'USD', label: t('دولار أمريكي', 'US dollar') }]} />
@@ -78,7 +92,7 @@ export function SetupWizard({ onClose, onCreated, mode = 'local' }: { mode?: 'lo
           <p className="col-span-2 m-0 text-[12px]" style={{ color: 'var(--brand)' }}>{t('بعد تسجيل الدخول سيفتح دليل لإكمال بيانات الشركة خطوة بخطوة.', 'After signing in, a guide will help you finish setting up the company step by step.')}</p>
           <p className="col-span-2 m-0 muted text-[12px]">{t('سيتم إنشاء دليل حسابات مصري جاهز، والضرائب، والفرع والمخزن والخزينة الرئيسية تلقائياً.', 'A ready Egyptian chart of accounts, taxes, and the main branch, warehouse and cash box are created automatically.')}</p>
         </div>
-      ) : (
+      ) : step === 2 ? (
         <div className="grid grid-cols-2 gap-3">
           <Field label={t('اسم مدير النظام', 'Administrator name')} className="col-span-2">
             <Input autoFocus value={form.adminName} onChange={(e) => set({ adminName: e.target.value })} />
@@ -93,6 +107,16 @@ export function SetupWizard({ onClose, onCreated, mode = 'local' }: { mode?: 'lo
           <Field label={t('تأكيد كلمة المرور', 'Confirm password')}>
             <Input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
           </Field>
+        </div>
+      ) : (
+        <div className="grid gap-3">
+          <p className="m-0 muted text-[13px]">{t('راجع البيانات قبل الإنشاء. يمكنك تعديل بيانات الشركة لاحقاً من الإعدادات.', 'Review before creating. You can change company details later in Settings.')}</p>
+          <dl className="review-list">
+            <dt>{t('اسم الشركة', 'Company name')}</dt><dd>{form.name}</dd>
+            <dt>{t('العملة والضريبة', 'Currency and VAT')}</dt><dd><span className="num">{form.currency} · {form.vatRate}%</span>{form.taxNumber ? <span className="muted"> · <span className="num" dir="ltr">{form.taxNumber}</span></span> : null}</dd>
+            <dt>{t('مدير النظام', 'Administrator')}</dt><dd>{form.adminName} · <span className="num" dir="ltr">{form.adminUsername}</span></dd>
+            <dt>{t('مكان الشركة', 'Where the company lives')}</dt><dd>{mode === 'server' ? t('أونلاين على خادم الترخيص (يحتاج الإنترنت)', 'Online on your license server (needs internet)') : t('على هذا الكمبيوتر (الكمبيوتر الرئيسي)', 'On this computer (main computer)')}</dd>
+          </dl>
         </div>
       )}</fieldset>
     </Modal>

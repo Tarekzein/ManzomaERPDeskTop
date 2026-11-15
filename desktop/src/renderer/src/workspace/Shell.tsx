@@ -1,5 +1,5 @@
 import { SetupGuideBanner } from '@/features/onboarding/SetupGuideBanner'
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Fragment, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import clsx from 'clsx'
 import { toast } from 'sonner'
 import { ArrowLeft, Bell, Building2, Languages, Lock, LogOut, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Sun, UserRound } from 'lucide-react'
@@ -15,7 +15,7 @@ import { DateRange } from '@/components/DateRange'
 import { ReportPeriodContext, hasReportPeriod, initializeReportRange, useReportRange } from './useReportRange'
 import { Modal } from '@/components/Dialogs'
 import { matchRoute, QUICK_ACTIONS } from './routes'
-import { AREAS, allowedView, areaForPath, isRecordPath } from './areas'
+import { AREAS, allowedView, areaForPath, isRecordPath, type AreaView } from './areas'
 import { TabContext } from './TabContext'
 import { ErrorBoundary } from './ErrorBoundary'
 import { LockScreen } from './LockScreen'
@@ -85,10 +85,7 @@ export function Shell() {
       <Topbar onSearch={() => setPaletteOpen(true)} />
       <header className="area-toolbar">
         <div className="area-heading"><area.icon size={20} /><h1>{t(area.ar, area.en)}</h1>{current?.parentId && <Button variant="ghost" icon={ArrowLeft} className="workspace-back" onClick={() => close(current.id)}>{t('رجوع', 'Back')}</Button>}</div>
-        {views.length > 1 && <label className="area-view-picker"><span>{t('عرض', 'View')}</span><select className="select" aria-label={t('عرض مساحة العمل', 'Workspace view')} value={selected} onChange={event => showView(areaKey, event.target.value)}>
-          {!selected && <option value="" disabled>{current?.title || t('تفاصيل السجل', 'Record details')}</option>}
-          {views.map(view => <option key={view.path} value={view.path}>{view.group === 'accounting' ? t('المحاسبة · ', 'Accounting · ') : ''}{t(view.ar, view.en)}</option>)}
-        </select></label>}
+        {views.length > 1 && <AreaTabs views={views} selected={selected} onSelect={path => showView(areaKey, path)} />}
       </header>
       {current?.parentId && <nav className="workspace-breadcrumb" aria-label={t('مسار العمل', 'Breadcrumb')}><span>{t(area.ar, area.en)}</span><span> / </span><button onClick={() => parent && useWorkspace.getState().activate(parent.id)}>{parent?.title || (parent && matchRoute(parent.path)?.route.title(matchRoute(parent.path)!.params)) || t('القائمة', 'List')}</button><span> / </span><strong>{current.title || (current && matchRoute(current.path)?.route.title(matchRoute(current.path)!.params))}</strong></nav>}
       {areaKey === 'reports' && hasReportPeriod(rootPath) && <div className="report-period-bar"><DateRange value={reportRange} onChange={setReportRange} workspaceToolbar /></div>}
@@ -117,6 +114,40 @@ export function Shell() {
     </>}><p>{t('يوجد عمل لم تحفظه. يمكنك الاحتفاظ بمسودة على هذا الجهاز والعودة إليها لاحقاً، أو متابعة التعديل.', 'You have unfinished work. Save a draft on this device to continue later, or keep editing.')}</p>{pending.error && <ErrorBox error={pending.error} />}</Modal>}
     {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} />}
   </div></ReportPeriodContext.Provider>
+}
+
+const GROUP_LABELS: Record<string, [string, string]> = { accounting: ['المحاسبة', 'Accounting'] }
+
+/**
+ * Every page of the current workspace as visible tabs (instead of a hidden
+ * dropdown): the active page is underlined, groups are separated, the row
+ * scrolls on narrow screens and arrow keys move between tabs.
+ */
+function AreaTabs({ views, selected, onSelect }: { views: AreaView[]; selected: string; onSelect: (path: string) => void }) {
+  const t = useT()
+  const ref = useRef<HTMLElement>(null)
+  useEffect(() => { ref.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }) }, [selected])
+  const move = (event: KeyboardEvent<HTMLElement>) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+    const tabs = [...(ref.current?.querySelectorAll<HTMLButtonElement>('.area-tab') ?? [])]
+    const index = tabs.indexOf(document.activeElement as HTMLButtonElement)
+    if (index < 0) return
+    event.preventDefault()
+    const forward = (event.key === 'ArrowRight') !== (document.dir === 'rtl')
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : (index + (forward ? 1 : -1) + tabs.length) % tabs.length
+    tabs[next]?.focus()
+  }
+  return <nav ref={ref} className="area-tabs" aria-label={t('صفحات مساحة العمل', 'Workspace pages')} onKeyDown={move}>
+    {views.map((view, index) => {
+      const startsGroup = index > 0 && view.group !== views[index - 1].group
+      const label = startsGroup && view.group ? GROUP_LABELS[view.group] : undefined
+      return <Fragment key={view.path}>
+        {startsGroup && <span className="area-tabs-divider" aria-hidden />}
+        {label && <span className="area-tabs-group">{t(...label)}</span>}
+        <button type="button" className="area-tab" data-path={view.path} aria-current={view.path === selected ? 'page' : undefined} onClick={() => onSelect(view.path)}>{t(view.ar, view.en)}</button>
+      </Fragment>
+    })}
+  </nav>
 }
 
 /** Menu accelerators are CmdOrCtrl, so hints follow the platform. */

@@ -63,7 +63,7 @@ export default function CashAccounts() {
         {can('vouchers.manage') && <Button icon={HandCoins} onClick={() => navigate('/finance/vouchers/receipt/new')}>{t('سند قبض', 'Receipt')}</Button>}
         {can('vouchers.manage') && <Button icon={Wallet} onClick={() => navigate('/finance/vouchers/payment/new')}>{t('سند صرف', 'Payment')}</Button>}
         {can('vouchers.manage') && <Button icon={ArrowLeftRight} onClick={() => navigate('/finance/vouchers/transfer/new')}>{t('تحويل', 'Transfer')}</Button>}
-        {can('accounts.manage') && <Button variant="primary" icon={Plus} onClick={() => setEditing({ type: 'cash', code: '', name: '', name_en: '', currency: 'EGP', allow_negative: false, is_active: true })}>{t('خزينة أو بنك', 'Cash box or bank')}</Button>}
+        {can('accounts.manage') && <Button variant="primary" icon={Plus} onClick={() => setEditing({ type: 'cash', code: '', name: '', currency: 'EGP', allow_negative: false, is_active: true })}>{t('خزينة أو بنك', 'Cash box or bank')}</Button>}
       </>} />
       <div className="mx-5 sheet figure-band">
         <div><div className="muted text-[12px]">{t('النقدية بالخزائن', 'Cash on hand')}</div><div className="figure">{<Money value={sum(cash)} />}</div></div>
@@ -83,7 +83,7 @@ function CashAccountForm({ row, onClose }: { row: any; onClose: () => void }) {
   const t = useT()
   const custom = useDynamicFields('cash-accounts', row)
   const refresh = useSession((s) => s.refreshLookups)
-  const [form, setForm] = useState({ ...row, name_en: row.name_en ?? '', bank_name: row.bank_name ?? '', account_number: row.account_number ?? '', iban: row.iban ?? '' })
+  const [form, setForm] = useState({ ...row, bank_name: row.bank_name ?? '', account_number: row.account_number ?? '', iban: row.iban ?? '' })
   const [busy, setBusy] = useState(false)
   const draft = useModalDraft(`cash-account:${row.id ?? 'new'}`, { form, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   return (
@@ -92,7 +92,7 @@ function CashAccountForm({ row, onClose }: { row: any; onClose: () => void }) {
       <Button variant="primary" loading={busy} disabled={!custom.schema.data?.core_fields?.length} onClick={async () => {
         setBusy(true)
         try {
-          const body = { ...custom.payload(), type: form.type, code: form.code, name: form.name, name_en: form.name_en || null, branch_id: form.branch_id ?? null, currency: form.currency?.toUpperCase() || null, bank_name: form.bank_name || null, account_number: form.account_number || null, iban: form.iban || null, custodian_id: form.custodian_id ?? null, allow_negative: form.allow_negative, is_active: form.is_active }
+          const body = { ...custom.payload(), type: form.type, code: form.code, name: form.name, branch_id: form.branch_id ?? null, currency: form.currency?.toUpperCase() || null, bank_name: form.bank_name || null, account_number: form.account_number || null, iban: form.iban || null, custodian_id: form.custodian_id ?? null, allow_negative: form.allow_negative, is_active: form.is_active }
           if (row.id) await api.put(`/cash-accounts/${row.id}`, body)
           else await api.post('/cash-accounts', body)
           invalidate('/cash-accounts', '/accounts')
