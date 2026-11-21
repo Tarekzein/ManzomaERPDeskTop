@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { ConversionState, ErpBridge, MenuCommand } from '../shared/types'
+import type { ConversionState, ErpBridge, MenuCommand, PrivacyState } from '../shared/types'
 
 /**
  * The only door between the web UI and the operating system. Each method is
@@ -99,6 +99,32 @@ const api: ErpBridge = {
     const listener = (_: unknown, info: { code: number | null }) => callback(info)
     ipcRenderer.on('backend:exit', listener)
     return () => ipcRenderer.removeListener('backend:exit', listener)
+  },
+  privacy: {
+    state: () => ipcRenderer.invoke('privacy:state'),
+    returnToGame: () => ipcRenderer.invoke('privacy:return-to-game'),
+    ready: (revision) => ipcRenderer.invoke('privacy:ready', revision),
+    unlocked: (revision) => ipcRenderer.invoke('privacy:unlocked', revision),
+    onPrepare: (callback) => {
+      const listener = (_: unknown, state: PrivacyState) => callback(state)
+      ipcRenderer.on('privacy:prepare', listener)
+      return () => ipcRenderer.removeListener('privacy:prepare', listener)
+    },
+    onHide: (callback) => {
+      const listener = (_: unknown, state: { revision: number }) => callback(state)
+      ipcRenderer.on('privacy:hide', listener)
+      return () => ipcRenderer.removeListener('privacy:hide', listener)
+    },
+    onQuitRequest: (handler) => {
+      const listener = (_: unknown, request: { id: number; kind: 'dirty' | 'save' | 'discard' }) => {
+        void Promise.resolve()
+          .then(() => handler(request.kind))
+          .catch(() => false)
+          .then((result) => ipcRenderer.invoke('erp:quit-reply', request.id, result === true))
+      }
+      ipcRenderer.on('erp:quit-request', listener)
+      return () => ipcRenderer.removeListener('erp:quit-request', listener)
+    },
   },
 }
 

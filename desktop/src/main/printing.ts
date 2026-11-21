@@ -78,7 +78,11 @@ export async function printHtml(request: PrintRequest): Promise<{ ok: boolean; e
   }
 }
 
-export async function saveHtmlAsPdf(parent: BrowserWindow | null, request: PdfRequest): Promise<{ ok: boolean; path?: string; error?: string }> {
+/**
+ * `canOpen` is re-checked after the asynchronous render: if the user switched
+ * away meanwhile, the PDF is still written but not opened over another surface.
+ */
+export async function saveHtmlAsPdf(parent: BrowserWindow | null, request: PdfRequest, canOpen: () => boolean = () => true): Promise<{ ok: boolean; path?: string; error?: string }> {
   const target = await dialog.showSaveDialog(parent ?? undefined!, {
     defaultPath: request.defaultName.endsWith('.pdf') ? request.defaultName : `${request.defaultName}.pdf`,
     filters: [{ name: 'PDF', extensions: ['pdf'] }],
@@ -94,7 +98,7 @@ export async function saveHtmlAsPdf(parent: BrowserWindow | null, request: PdfRe
       margins: request.paper.startsWith('receipt') ? { top: 0, bottom: 0, left: 0, right: 0 } : undefined,
     })
     writeFileSync(target.filePath, pdf)
-    void shell.openPath(target.filePath)
+    if (canOpen()) void shell.openPath(target.filePath)
     return { ok: true, path: target.filePath }
   } catch (error) {
     return { ok: false, error: String(error) }

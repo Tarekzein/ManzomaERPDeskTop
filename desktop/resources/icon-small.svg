@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!--
+    XO Arcade icon, small-size variant (≤64px): the full board is illegible
+    in taskbars and lists, so this keeps only a bold X and O on the same tile.
+    Same canvas and tile geometry as icon.svg.
+  -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1d2056"/>
+      <stop offset="1" stop-color="#090a1c"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#tile)"/>
+  <rect x="112" y="112" width="800" height="800" rx="173" fill="none" stroke="#3a3f8f" stroke-width="24"/>
+  <path d="M236 352 L476 592 M476 352 L236 592" stroke="#22e3ff" stroke-width="96" stroke-linecap="round" fill="none"/>
+  <circle cx="676" cy="632" r="128" stroke="#ff7a6b" stroke-width="96" fill="none"/>
+</svg>

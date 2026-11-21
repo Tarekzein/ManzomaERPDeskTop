@@ -13,6 +13,7 @@ import { SetupWizard } from './SetupWizard'
 import { ServerDialog } from './ServerDialog'
 import { serverSettings } from '@shared/serverSettings'
 import { LanConnectDialog } from './LanConnectDialog'
+import { ReturnToGame } from '@/workspace/ReturnToGame'
 
 /**
  * First screen: choose a company file on this PC or a company on a server.
@@ -62,7 +63,8 @@ export function CompanyPicker() {
             <h1 className="m-0 text-[26px] font-bold">{t('شركتك', 'Your company')}</h1>
             <p className="muted m-0 mt-1">{t('شركة واحدة لكل جهاز. تتصل أجهزة الموظفين بالكمبيوتر الرئيسي أو بالخادم الأونلاين.', 'One company per device. Staff connect to the main computer or the online server.')}</p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
+            <ReturnToGame />
             <Button size="sm" variant="ghost" icon={Languages} lang={prefs?.locale === 'ar' ? 'en' : 'ar'} onClick={() => update({ locale: prefs?.locale === 'ar' ? 'en' : 'ar' })}>{prefs?.locale === 'ar' ? 'English' : 'العربية'}</Button>
           </div>
         </div>

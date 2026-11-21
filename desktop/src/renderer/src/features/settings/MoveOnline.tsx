@@ -6,6 +6,7 @@ import { platform } from '@/lib/platform'
 import { useSession } from '@/store/session'
 import { useWorkspace } from '@/store/workspace'
 import { useT } from '@/store/prefs'
+import { useClearOnHide } from '@/store/privacy'
 import { Button, Check, ErrorBox, Field, Input, Sheet, Spinner } from '@/components/ui'
 import { confirmDialog } from '@/components/Dialogs'
 
@@ -33,6 +34,7 @@ export function MoveOnline() {
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [password, setPassword] = useState('')
+  useClearOnHide(() => setPassword(''))
   const [understood, setUnderstood] = useState(false)
   const [busy, setBusy] = useState(false)
 

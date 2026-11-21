@@ -3,6 +3,8 @@ import { ArrowRight, Languages, LogIn } from 'lucide-react'
 import { useSession } from '@/store/session'
 import { nameOf, usePrefs, useT } from '@/store/prefs'
 import { Button, Field, Input } from '@/components/ui'
+import { useClearOnHide } from '@/store/privacy'
+import { ReturnToGame } from '@/workspace/ReturnToGame'
 
 export function Login() {
   const t = useT()
@@ -13,13 +15,16 @@ export function Login() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  useClearOnHide(() => { setPassword(''); setError(null) })
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setError(null)
+    const attempt = password
+    setPassword('')
     try {
-      await login(username.trim(), password)
+      await login(username.trim(), attempt)
       localStorage.setItem(`erp.lastUser.${profile?.id}`, username.trim())
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -63,6 +68,7 @@ export function Login() {
             {prefs?.locale === 'ar' ? 'English' : 'العربية'}
           </button>
         </div>
+        <div className="mt-2 flex justify-center"><ReturnToGame /></div>
       </form>
     </div>
   )

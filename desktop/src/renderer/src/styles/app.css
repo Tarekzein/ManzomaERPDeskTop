@@ -601,3 +601,9 @@ body:has(.connected-shell) { overflow:hidden; }
 .review-list dt { color: var(--muted, inherit); opacity: .75; }
 .review-list dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 520px) { .review-list { grid-template-columns: 1fr; } .review-list dd { margin-bottom: 6px; } }
+
+/* Privacy gate: an opaque full-window screen above every other surface (dialogs,
+   search popovers, print previews and toasts). No translucent backdrop: nothing
+   behind it may show through. */
+.privacy-gate { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; padding: 16px; background: var(--paper); overflow: auto; }
+.privacy-gate-card { width: min(400px, 100%); padding: 28px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 20px; box-shadow: var(--shadow); }

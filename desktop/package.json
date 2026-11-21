@@ -1,8 +1,8 @@
 {
   "name": "manzoma-erp-desktop",
-  "productName": "ManzomaERP Desktop",
+  "productName": "XO Arcade",
   "version": "1.0.0",
-  "description": "Desktop ERP: CRM, sales, purchasing, inventory, finance and treasury",
+  "description": "XO Arcade: offline tic-tac-toe",
   "author": "ManzomaTech",
   "license": "UNLICENSED",
   "private": true,
@@ -30,7 +30,10 @@
     "verify:distribution": "node scripts/verify-distribution.mjs",
     "verify:installed": "node scripts/verify-installed.mjs",
     "verify:spare-parts": "node scripts/verify-spare-parts.mjs",
-    "verify:workspaces": "node scripts/verify-spare-parts.mjs --workspaces"
+    "verify:workspaces": "node scripts/verify-spare-parts.mjs --workspaces",
+    "verify:arcade": "node scripts/verify-arcade-electron.mjs",
+    "verify:game-ui": "node scripts/verify-game-ui.mjs",
+    "generate:icons": "node scripts/generate-icons.mjs"
   },
   "devDependencies": {
     "@fontsource/cairo": "^5.3.0",

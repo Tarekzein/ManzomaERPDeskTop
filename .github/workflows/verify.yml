@@ -79,3 +79,6 @@ jobs:
         working-directory: desktop
       - run: xvfb-run -a npm run verify:ui
         working-directory: desktop
+      - name: Game UI review (Arabic/English, compact and narrow layouts)
+        run: npm run build && xvfb-run -a npm run verify:game-ui
+        working-directory: desktop

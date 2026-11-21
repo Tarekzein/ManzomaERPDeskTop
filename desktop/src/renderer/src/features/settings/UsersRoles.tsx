@@ -12,6 +12,7 @@ import { api } from '@/lib/api'
 import { invalidate, useApi } from '@/lib/query'
 import { percent } from '@/lib/format'
 import { nameOf, useT } from '@/store/prefs'
+import { useClearOnHide } from '@/store/privacy'
 import { useSession } from '@/store/session'
 import { Button, Check, ErrorBox, Field, Input, Pill, Sheet, Spinner } from '@/components/ui'
 import { Modal } from '@/components/Dialogs'
@@ -80,6 +81,7 @@ function UserForm({ user, roles, onClose }: { user: any; roles: any[]; onClose: 
   const [busy, setBusy] = useState(false)
   const draft = useModalDraft(`user:${user.id ?? 'new'}`, { form: { ...form, password: '' }, custom: custom.values }, value => { setForm(value.form); custom.setValues(value.custom) }, onClose)
   const set = (p: any) => { setForm((f: any) => ({ ...f, ...p })); draft.mark() }
+  useClearOnHide(() => setForm((f: any) => ({ ...f, password: '' })))
   const save = async () => {
     setBusy(true)
     try {

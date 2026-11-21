@@ -37,6 +37,13 @@ interface WorkspaceState {
   requestLeave(proceed: () => void): void
   requestReplace(id: string, proceed: () => void): void
   resolveGuard(choice: 'save' | 'discard' | 'cancel'): Promise<void>
+  /**
+   * Resolve every unfinished tab at once for an application quit, using the
+   * same draft registry as the navigation guard (nested supporting forms
+   * included). Returns false — changing nothing — if a dirty form cannot be
+   * saved as a draft or saving fails, so the quit is cancelled and work kept.
+   */
+  settleAll(choice: 'save' | 'discard'): Promise<boolean>
 }
 const uid = () => Math.random().toString(36).slice(2, 10)
 const owner = (tab: Tab): AreaKey => tab.area ?? areaForPath(tab.path)
@@ -157,6 +164,20 @@ export const useWorkspace = create<WorkspaceState>((set, get) => {
         if (choice === 'discard' && pending.reset !== false) commit({ tabs: get().tabs.map(t => ids.has(t.id) ? { ...t, revision: (t.revision ?? 0) + 1 } : t) })
         pending.proceed()
       } catch (error) { set({ pending: { ...pending, busy: false, error: error instanceof Error ? error.message : String(error) } }) }
+    },
+    async settleAll(choice) {
+      const ids = get().tabs.filter(t => t.dirty).map(t => t.id)
+      if (choice === 'save' && ids.some(id => !draftActions(id))) return false
+      try {
+        for (const id of ids) {
+          const handler = draftActions(id)
+          if (choice === 'save') await handler!.save()
+          else await handler?.discard()
+        }
+      } catch { return false }
+      const settled = new Set(ids)
+      commit({ tabs: get().tabs.map(t => settled.has(t.id) ? { ...t, dirty: false, savedDraft: choice === 'save' } : t) })
+      return true
     },
   }
 })

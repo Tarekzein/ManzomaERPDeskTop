@@ -106,6 +106,17 @@ export type MenuCommand =
   | 'new-document'
   | 'print'
 
+/** Commands the game's own native menu forwards to the game renderer. */
+export type GameMenuCommand = 'new-round' | 'rules' | 'reset-scores' | 'toggle-sound' | 'about-game'
+
+/** State of the game/ERP privacy transition, owned by the main process. */
+export interface PrivacyState {
+  /** Monotonic transition id. A completion only counts if it still matches. */
+  revision: number
+  /** True when authenticated workspace content must stay concealed behind the gate. */
+  veil: boolean
+}
+
 export interface LicenseStatus {
   required: boolean; valid: boolean; error?: string; customerName?: string; expiresAt?: string;
   mode?: 'online' | 'offline' | 'hybrid'; offlineSlots?: number; companies?: number; devices?: number; issuer?: string;
@@ -245,4 +256,40 @@ export interface ErpBridge {
   notify(title: string, body: string): Promise<void>
   onMenu(callback: (command: MenuCommand) => void): () => void
   onBackendExit(callback: (info: { code: number | null }) => void): () => void
+  /**
+   * Game/ERP privacy switching, owned by the main process. The renderer reads the
+   * current state on mount (so it cannot miss a preparation sent first), hides the
+   * workspace behind the gate on request, and acknowledges each transition revision.
+   */
+  privacy: {
+    state(): Promise<PrivacyState>
+    /** Request the main process hide the ERP and show the game. */
+    returnToGame(): Promise<void>
+    /** The protected screen for this revision is committed and safe to show. */
+    ready(revision: number): Promise<void>
+    /** The workspace has been unlocked for this revision (password verified). */
+    unlocked(revision: number): Promise<void>
+    onPrepare(callback: (state: PrivacyState) => void): () => void
+    onHide(callback: (state: { revision: number }) => void): () => void
+    /**
+     * Application quit questions about unfinished work: 'dirty' asks whether any
+     * exists; 'save'/'discard' resolve it. The handler returns true on success.
+     */
+    onQuitRequest(handler: (kind: 'dirty' | 'save' | 'discard') => Promise<boolean>): () => void
+  }
+}
+
+/**
+ * The game window's narrow bridge (window.arcade). It carries no ERP access:
+ * no tokens, licensing, company data, database paths or general IPC — only the
+ * initial locale and the game's own menu commands.
+ */
+export interface ArcadeBridge {
+  isArcade: true
+  /** The saved desktop locale, read once so first use follows it. */
+  locale: 'ar' | 'en'
+  platform: string
+  onMenu(callback: (command: GameMenuCommand) => void): () => void
+  /** A generic, content-free notice (e.g. "please try again"). Never carries ERP details. */
+  onNotice(callback: (notice: 'retry') => void): () => void
 }

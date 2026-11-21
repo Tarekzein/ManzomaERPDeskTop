@@ -1,8 +1,13 @@
 # Packaging for Windows (NSIS installer), Linux (AppImage, deb) and macOS (dmg).
 # `npm run dist` builds the app, stages the Laravel backend under build/backend
 # (production dependencies only) and bundles a static PHP runtime per platform.
+#
+# Public identity is XO Arcade. The appId is deliberately unchanged: it keeps
+# Windows upgrade recognition (uninstall key / AppUserModelID) and the macOS
+# bundle identity. Company data lives in a fixed app-data folder set at runtime
+# (BRAND.dataFolder), independent of these display names.
 appId: com.manzomatech.erp.desktop
-productName: ManzomaERP Desktop
+productName: XO Arcade
 copyright: Copyright © 2026 ManzomaTech
 directories:
   output: dist
@@ -23,43 +28,60 @@ extraResources:
     to: backend
     filter:
       - "**/*"
-# ManzomaTech "M" mark. icon.png follows the macOS 1024 grid (also used for Linux);
-# icon.ico is a tighter tile with 16–256px sizes so it stays legible in the Windows taskbar.
+# Neon X/O board icon, generated from resources/icon.svg (+ icon-small.svg for
+# ≤64px) by `node scripts/generate-icons.mjs`. icon.png follows the macOS 1024
+# grid and is also the runtime window/Dock icon; Windows/Linux use a tighter tile.
 icon: resources/icon.png
 afterPack: scripts/after-pack.cjs
 win:
-  icon: resources/icon.png
+  icon: resources/icon.ico
+  executableName: XO Arcade
   extraResources:
     - from: resources/php/win32-${arch}
       to: php
   target:
     - target: nsis
       arch: [x64]
-  artifactName: ManzomaERP-Setup-${version}.${ext}
+  artifactName: XO-Arcade-Setup-${version}.${ext}
 nsis:
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: always
-  shortcutName: ManzomaERP
+  createStartMenuShortcut: true
+  shortcutName: XO Arcade
+  uninstallDisplayName: XO Arcade
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
   language: "1025"
   installerLanguages: [ar_SA, en_US]
   multiLanguageInstaller: true
 linux:
+  icon: resources/icons
+  executableName: xo-arcade
   extraResources:
     - from: resources/php/linux-${arch}
       to: php
   target: [AppImage, deb]
-  category: Office
+  category: Game
   maintainer: ManzomaTech
-  artifactName: ManzomaERP-${version}-${arch}.${ext}
+  synopsis: Offline tic-tac-toe
+  desktop:
+    entry:
+      Name: XO Arcade
+      Comment: Offline tic-tac-toe
+      Categories: Game;BoardGame;
+  artifactName: XO-Arcade-${version}-${arch}.${ext}
 mac:
+  icon: resources/icon.icns
   extraResources:
     - from: resources/php/darwin-${arch}
       to: php
   target:
     - target: dmg
       arch: [x64, arm64]
-  category: public.app-category.business
-  artifactName: ManzomaERP-${version}-${arch}.${ext}
+  category: public.app-category.board-games
+  artifactName: XO-Arcade-${version}-${arch}.${ext}
+dmg:
+  title: XO Arcade ${version}
 publish: null

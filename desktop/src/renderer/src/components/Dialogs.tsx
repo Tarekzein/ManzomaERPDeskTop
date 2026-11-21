@@ -6,7 +6,9 @@ import { Button, Field, Textarea } from './ui'
 import { tr } from '@/store/prefs'
 
 const modalStack: HTMLElement[] = []
-const visibleElement = (element: HTMLElement) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden'
+// A dialog inside an inert subtree (e.g. behind the privacy gate) is not the
+// interactive top dialog: it must not trap Tab, react to Escape or take focus.
+const visibleElement = (element: HTMLElement) => element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden' && !element.closest('[inert]')
 const tabbable = (dialog: HTMLElement) => [...dialog.querySelectorAll<HTMLElement>('button, a[href], input:not([type="hidden"]), select, textarea, [tabindex]')].filter((element) => element.tabIndex >= 0 && !element.matches(':disabled, [inert], [aria-disabled="true"]') && visibleElement(element))
 
 export function Modal({ title, onClose, children, footer, size = 'md', busy = false, dismissible = true }: { title: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; size?: 'md' | 'wide' | 'xl'; busy?: boolean; dismissible?: boolean }) {

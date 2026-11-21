@@ -1,0 +1,208 @@
+@import "@fontsource/cairo/400.css";
+@import "@fontsource/cairo/700.css";
+@import "@fontsource/cairo/800.css";
+
+:root {
+  --bg-0: #0a0b1e;
+  --bg-1: #121437;
+  --panel: #15183f;
+  --panel-2: #1b1f4d;
+  --line: #2b2f6b;
+  --text: #eef0ff;
+  --text-2: #b7bce6;
+  --x: #22e3ff;
+  --x-glow: rgba(34, 227, 255, 0.55);
+  --o: #ff7a6b;
+  --o-glow: rgba(255, 122, 107, 0.55);
+  --accent: #b18cff;
+  --focus: #fff27a;
+  --danger: #ff5c7a;
+  --radius: 18px;
+  color-scheme: dark;
+  font-family: 'Cairo', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body {
+  color: var(--text);
+  background:
+    radial-gradient(ellipse at 15% -10%, rgba(34, 227, 255, 0.14), transparent 55%),
+    radial-gradient(ellipse at 110% 110%, rgba(255, 122, 107, 0.14), transparent 55%),
+    linear-gradient(160deg, var(--bg-0), var(--bg-1));
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+button { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 12px; }
+
+.arcade { min-height: 100%; display: flex; flex-direction: column; padding: 20px clamp(16px, 3vw, 36px) 24px; gap: 16px; }
+
+/* Header */
+.arcade-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.arcade-brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.brand-mark { width: 46px; height: 46px; flex-shrink: 0; filter: drop-shadow(0 0 10px rgba(177, 140, 255, 0.35)); }
+.arcade-brand h1 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: 0.02em; line-height: 1.1; }
+.arcade-brand p { margin: 2px 0 0; color: var(--text-2); font-size: 13px; }
+.arcade-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 14px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text);
+  cursor: pointer; font-size: 13px; font-weight: 700;
+}
+.chip:hover { background: var(--panel-2); border-color: #3b4090; }
+.chip[aria-pressed='true'] { border-color: var(--x); box-shadow: inset 0 0 0 1px var(--x); }
+
+.btn-neon {
+  min-height: 44px; padding: 10px 26px; border: 0; border-radius: 999px; cursor: pointer;
+  font-weight: 800; font-size: 15px; color: #08091c;
+  background: linear-gradient(90deg, var(--x), var(--accent) 55%, var(--o));
+  box-shadow: 0 0 18px rgba(177, 140, 255, 0.35);
+}
+.btn-neon:hover { filter: brightness(1.08); }
+.btn-neon.danger { background: var(--danger); color: #fff; box-shadow: none; }
+.link { margin-top: 10px; padding: 4px 0; border: 0; background: none; color: var(--text-2); text-decoration: underline; cursor: pointer; font-size: 13px; }
+.link:hover { color: var(--text); }
+
+.arcade-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text-2); }
+
+/* Layout */
+.arcade-main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 300px); gap: clamp(16px, 3vw, 32px); align-items: start; }
+.arcade-play { display: flex; flex-direction: column; align-items: center; gap: 16px; padding-top: 4px; }
+.arcade-side { display: grid; gap: 16px; }
+
+.arcade-status { margin: 0; min-height: 34px; font-size: 22px; font-weight: 800; text-align: center; }
+/* The result takes the winner's colour (solid text: a gradient clip garbles emoji and looks muddy). */
+.arcade-status.win-x { color: var(--x); text-shadow: 0 0 18px var(--x-glow); }
+.arcade-status.win-o { color: var(--o); text-shadow: 0 0 18px var(--o-glow); }
+.arcade-status.draw { color: var(--text-2); }
+
+/* Players: who is X, who is O, and whose turn it is. */
+.players { display: flex; justify-content: center; gap: 10px; flex-wrap: wrap; margin-top: -6px; }
+.player {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 16px 6px 12px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text-2);
+  font-size: 14px; font-weight: 700;
+}
+.player.active, .player.winner { color: var(--text); }
+.player-x.active, .player-x.winner { border-color: var(--x); box-shadow: inset 0 0 0 1px var(--x), 0 0 18px rgba(34, 227, 255, 0.22); }
+.player-o.active, .player-o.winner { border-color: var(--o); box-shadow: inset 0 0 0 1px var(--o), 0 0 18px rgba(255, 122, 107, 0.22); }
+.player.faded { opacity: 0.55; }
+.thinking { display: inline-flex; gap: 3px; }
+.thinking i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; opacity: 0.7; }
+
+/* Board */
+.board {
+  --size: min(62vh, 100%, 460px);
+  width: var(--size); aspect-ratio: 1; display: grid; grid-template-rows: repeat(3, 1fr); gap: 12px;
+  padding: 12px; border-radius: 26px; background: rgba(13, 15, 46, 0.75); border: 1px solid var(--line);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.02), 0 30px 60px rgba(0, 0, 0, 0.35);
+}
+.board-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.board-gridcell { display: contents; }
+.cell {
+  position: relative; display: grid; place-items: center; width: 100%; height: 100%; padding: 0;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer;
+}
+.cell:not([aria-disabled]):hover { background: var(--panel-2); border-color: #3b4090; }
+.cell[aria-disabled] { cursor: default; }
+.cell:focus-visible { outline-offset: -4px; }
+.cell.win { border-color: transparent; }
+.cell.win.cell-x { background: rgba(34, 227, 255, 0.14); box-shadow: inset 0 0 0 2px var(--x), 0 0 26px var(--x-glow); }
+.cell.win.cell-o { background: rgba(255, 122, 107, 0.14); box-shadow: inset 0 0 0 2px var(--o), 0 0 26px var(--o-glow); }
+/* After the round: fade the other marks cleanly (no glow, less colour) so the result stands out. */
+.board.over .cell:not(.win) .mark { opacity: 0.32; filter: saturate(0.4); }
+/* The most recent move. */
+.cell.last { border-color: #4a50a8; }
+.cell.last.cell-x { box-shadow: inset 0 0 0 1px rgba(34, 227, 255, 0.55); }
+.cell.last.cell-o { box-shadow: inset 0 0 0 1px rgba(255, 122, 107, 0.55); }
+/* Preview of the mark a click (or Enter/Space) would place. */
+.board[data-preview] .cell:not(.cell-x):not(.cell-o):not([aria-disabled])::after {
+  /* Longhands only: a `background` shorthand here would reset the image set by the rules below. */
+  content: ''; position: absolute; inset: 16%; opacity: 0; background-position: center; background-size: contain; background-repeat: no-repeat;
+}
+.board[data-preview='x'] .cell:not(.cell-x):not(.cell-o)::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%2322e3ff' stroke-width='11' stroke-linecap='round'%3E%3Cpath d='M24 24L76 76M76 24L24 76'/%3E%3C/svg%3E");
+}
+.board[data-preview='o'] .cell:not(.cell-x):not(.cell-o)::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' fill='none' stroke='%23ff7a6b' stroke-width='11'%3E%3Ccircle cx='50' cy='50' r='28'/%3E%3C/svg%3E");
+}
+.board[data-preview] .cell:not(.cell-x):not(.cell-o):not([aria-disabled]):is(:hover, :focus-visible)::after { opacity: 0.22; }
+
+.mark { width: 68%; height: 68%; fill: none; stroke-linecap: round; stroke-width: 11; }
+.mark.small { width: 22px; height: 22px; stroke-width: 13; }
+.mark-x { stroke: var(--x); filter: drop-shadow(0 0 8px var(--x-glow)); }
+.mark-o { stroke: var(--o); filter: drop-shadow(0 0 8px var(--o-glow)); }
+
+.arcade-actions { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+
+/* Panels */
+.panel { padding: 18px; border: 1px solid var(--line); border-radius: 20px; background: rgba(21, 24, 63, 0.78); }
+.panel h2 { margin: 0 0 12px; font-size: 15px; font-weight: 800; color: var(--text-2); letter-spacing: 0.04em; }
+.scope { margin: -6px 0 10px; color: var(--text-2); font-size: 12px; }
+
+.segmented { margin: 0 0 14px; padding: 0; border: 0; min-width: 0; }
+.segmented:last-child { margin-bottom: 0; }
+.segmented legend { padding: 0; margin-bottom: 6px; font-size: 12px; color: var(--text-2); font-weight: 700; }
+.segmented-options { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--bg-0); border: 1px solid var(--line); }
+.segmented-options label { position: relative; flex: 1; display: grid; place-items: center; min-height: 38px; padding: 4px 8px; border-radius: 10px; cursor: pointer; font-size: 13px; font-weight: 700; color: var(--text-2); text-align: center; }
+.segmented-options label.selected { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px #4a50a8; }
+.segmented-options input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.segmented-options label:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+.scores { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
+.score { display: grid; justify-items: center; gap: 2px; padding: 10px 6px; border-radius: 14px; background: var(--bg-0); border: 1px solid var(--line); }
+.score dt { font-size: 12px; color: var(--text-2); text-align: center; }
+.score dd { margin: 0; font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.score-x dd { color: var(--x); }
+.score-o dd { color: var(--o); }
+
+/* Dialogs */
+.arcade-dialog { width: min(440px, calc(100vw - 32px)); padding: 22px; border: 1px solid var(--line); border-radius: 22px; background: var(--panel); color: var(--text); box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55); }
+.arcade-dialog::backdrop { background: rgba(5, 6, 20, 0.72); }
+.arcade-dialog h2 { margin: 0 0 8px; font-size: 19px; }
+.arcade-dialog p { margin: 0; color: var(--text-2); line-height: 1.6; }
+.rules { margin: 0; padding-inline-start: 20px; color: var(--text-2); line-height: 1.7; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+
+/* Compact window (720×600) keeps settings beside the board; narrower layouts stack, down to 390px */
+@media (max-width: 860px) {
+  .arcade-main { grid-template-columns: minmax(0, 1fr) 240px; }
+  .panel { padding: 14px; }
+}
+@media (max-width: 700px) {
+  .arcade-main { grid-template-columns: 1fr; }
+  .arcade-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .board { --size: min(52vh, 100%, 420px); }
+}
+@media (max-height: 640px) {
+  .arcade { padding-top: 14px; gap: 12px; }
+  .arcade-brand p { display: none; }
+  .board { --size: min(56vh, 100%, 400px); gap: 9px; padding: 9px; }
+  .board-row { gap: 9px; }
+}
+@media (max-width: 560px) {
+  .arcade-side { grid-template-columns: 1fr; }
+  .arcade-top { justify-content: center; }
+  .board { --size: min(100%, 360px); }
+  .arcade-status { font-size: 19px; }
+}
+
+/* Motion only when the user has not asked to reduce it. */
+@media (prefers-reduced-motion: no-preference) {
+  .mark path, .mark circle { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 260ms ease-out forwards; }
+  .mark-x path:nth-child(2) { animation-delay: 110ms; }
+  .mark.small path, .mark.small circle { animation: none; stroke-dashoffset: 0; }
+  .cell.win { animation: pulse 1.4s ease-in-out infinite; }
+  .cell, .chip, .btn-neon { transition: background-color 140ms ease, border-color 140ms ease, transform 140ms ease, filter 140ms ease; }
+  .cell:not([aria-disabled]):active { transform: scale(0.97); }
+  .player { transition: border-color 160ms ease, box-shadow 160ms ease, opacity 160ms ease, color 160ms ease; }
+  .thinking i { animation: blink 1s ease-in-out infinite; }
+  .thinking i:nth-child(2) { animation-delay: 160ms; }
+  .thinking i:nth-child(3) { animation-delay: 320ms; }
+  @keyframes blink { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.9; } }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @keyframes pulse { 50% { filter: brightness(1.25); } }
+}

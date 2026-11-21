@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { CompanyProfile, CreateLocalCompanyInput } from '@shared/types'
 import { platform } from '@/lib/platform'
 import { usePrefs, useT } from '@/store/prefs'
+import { useClearOnHide } from '@/store/privacy'
 import { Button, Field, Input, NumberInput, Select } from '@/components/ui'
 import { Modal } from '@/components/Dialogs'
 
@@ -16,6 +17,7 @@ export function SetupWizard({ onClose, onCreated, mode = 'local' }: { mode?: 'lo
     name: '', currency: 'EGP', vatRate: 14, taxNumber: '', adminName: '', adminUsername: 'admin', adminPassword: '', locale, demo: false,
   })
   const [confirm, setConfirm] = useState('')
+  useClearOnHide(() => { setForm((f) => ({ ...f, adminPassword: '' })); setConfirm('') })
   const set = (patch: Partial<CreateLocalCompanyInput>) => setForm((f) => ({ ...f, ...patch }))
 
   const adminProblem = () => {

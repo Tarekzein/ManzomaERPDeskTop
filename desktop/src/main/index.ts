@@ -1,90 +1,36 @@
-import { app, BrowserWindow, session, shell } from 'electron'
+import { app, session } from 'electron'
 import { isAbsolute, join } from 'node:path'
-import { BRAND } from '../shared/brand'
-import { backend, killStaleServer } from './backend'
+import { BRAND, STORAGE_APP_NAME } from '../shared/brand'
+import { backend } from './backend'
 import { backupNow } from './backup'
 import { currentProfile, registerIpc } from './ipc'
-import { buildMenu } from './menu'
 import { paths } from './paths'
+import { activate, currentErpWindow, decideQuit, focusCurrent, startPresentation } from './presentation'
 import { store } from './store'
 import { log } from './log'
 import { X509Certificate } from 'node:crypto'
 
-let mainWindow: BrowserWindow | null = null
-
-// A stable data folder in development and installed builds alike
-// (company files live under it, so it must never move).
-app.setName(BRAND.name)
+// The internal app name stays fixed: macOS safeStorage derives its Keychain key
+// from it, so renaming would make every stored secret unreadable. The public
+// "XO Arcade" name comes from the packaged bundle (productName), window titles
+// and menus. The data folder is also set explicitly and never follows any name.
+app.setName(STORAGE_APP_NAME)
 // Explicit separate profiles are useful for installer acceptance and support;
 // ordinary launches keep the original stable company-data directory.
 const explicitUserData = app.commandLine.getSwitchValue('user-data-dir')
 if (explicitUserData && !isAbsolute(explicitUserData)) throw new Error('--user-data-dir must be an absolute path.')
 app.setPath('userData', explicitUserData || join(app.getPath('appData'), BRAND.dataFolder))
 
-// One copy of the app per user: a second launch focuses the first.
+// One copy of the app per user: a second launch focuses the current permitted
+// surface (both windows count as one application) without revealing the ERP.
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore()
-      mainWindow.focus()
-    }
-  })
+  app.on('second-instance', () => focusCurrent())
 }
 
+// Preserve the existing identity so Windows recognizes upgrades and pinned shortcuts.
 if (process.platform === 'win32') app.setAppUserModelId('com.manzomatech.erp.desktop')
-
-function createWindow(): void {
-  const prefs = store.prefs()
-  mainWindow = new BrowserWindow({
-    title: BRAND.name,
-    width: 1440,
-    height: 880,
-    minWidth: 1100,
-    minHeight: 680,
-    show: false,
-    backgroundColor: prefs.theme === 'light' ? '#f6f7fb' : '#0b0d16',
-    icon: join(app.getAppPath(), 'resources', 'icon.png'),
-    autoHideMenuBar: false,
-    webPreferences: {
-      preload: join(__dirname, '../preload/index.js'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      spellcheck: false,
-      webSecurity: true,
-    },
-  })
-
-  mainWindow.once('ready-to-show', () => {
-    mainWindow?.maximize()
-    mainWindow?.show()
-    mainWindow?.webContents.setZoomFactor(prefs.zoom || 1)
-  })
-
-  // The app never navigates away from itself; external links open in the browser.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
-    return { action: 'deny' }
-  })
-  mainWindow.webContents.on('will-navigate', (event, url) => {
-    const allowed = process.env.ELECTRON_RENDERER_URL ? url.startsWith(process.env.ELECTRON_RENDERER_URL) : url.startsWith('file://')
-    if (!allowed) event.preventDefault()
-  })
-
-  buildMenu(mainWindow, prefs.locale)
-
-  if (paths.isDev && process.env.ELECTRON_RENDERER_URL) {
-    void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL)
-  } else {
-    void mainWindow.loadFile(join(__dirname, '../renderer/index.html'))
-  }
-
-  mainWindow.on('closed', () => {
-    mainWindow = null
-  })
-}
 
 app.whenReady().then(() => {
   // Trust only the exact LAN certificate in a cryptographically verified pairing code.
@@ -96,40 +42,52 @@ app.whenReady().then(() => {
       callback(profiles.some(profile => profile.tlsFingerprint === actual) ? 0 : -2)
     } catch { callback(-2) }
   })
-  // No permission prompts from the renderer (camera, geolocation…).
+  // No permission prompts from the ERP renderer (camera, geolocation…).
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permission === 'notifications' || permission === 'clipboard-sanitized-write'))
-  killStaleServer()
-  registerIpc(() => mainWindow)
+  // Handlers are registered (no work is done) so the ERP can call them once it exists.
+  registerIpc(() => currentErpWindow())
   // Unpackaged runs live inside Electron.app, whose Dock icon macOS would show; packaged builds use the .icns.
   if (process.platform === 'darwin' && !app.isPackaged) app.dock?.setIcon(join(app.getAppPath(), 'resources', 'icon.png'))
-  createWindow()
-  log('app', `started ${app.getVersion()} (${process.platform}), backend: ${paths.backend()}, php: ${paths.php()}`)
+  // Launch straight into the game. No ERP window, licensing, company or PHP work happens here.
+  startPresentation()
+  log('app', `started ${app.getVersion()} (${process.platform}), backend: ${paths.backend()}`)
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow()
-  })
+  app.on('activate', () => activate())
 })
 
-let quitting = false
+/**
+ * One shutdown for both windows. The first 'before-quit' asks about unfinished
+ * ERP work (generic prompt); only after approval do the existing exit backup
+ * and backend cleanup run, exactly once, before quitting for real.
+ */
+let shutdownStarted = false
+let shutdownDone = false
 app.on('before-quit', (event) => {
-  if (quitting) return
-  quitting = true
-  const profile = currentProfile()
-  if (profile?.mode === 'local' || backend.current().state === 'running') {
-    event.preventDefault()
-    const finish = async () => {
-      try {
-        if (profile?.mode === 'local' && store.prefs().autoBackup.onExit) await backupNow(profile)
-      } catch (error) {
-        log('backup', 'exit backup failed', String(error))
+  if (shutdownDone) return
+  event.preventDefault()
+  if (shutdownStarted) return
+  void (async () => {
+    if (!await decideQuit()) return // Cancel or a failed save keeps the app (and the work) open.
+    shutdownStarted = true
+    try {
+      const profile = currentProfile()
+      if (profile?.mode === 'local' || backend.current().state === 'running') {
+        try {
+          if (profile?.mode === 'local' && store.prefs().autoBackup.onExit) await backupNow(profile)
+        } catch (error) {
+          log('backup', 'exit backup failed', String(error))
+        }
+        await backend.stop()
       }
-      await backend.stop()
+    } finally {
+      shutdownDone = true
+      log('app', 'shutdown complete; quitting')
       app.quit()
     }
-    void finish()
-  }
+  })()
 })
 
 app.on('window-all-closed', () => {
+  // Windows only close as part of an approved quit; nothing to do otherwise.
   if (process.platform !== 'darwin') app.quit()
 })

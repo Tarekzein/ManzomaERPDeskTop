@@ -244,6 +244,16 @@ function webBridge(): ErpBridge {
     },
     onMenu: () => () => undefined,
     onBackendExit: () => () => undefined,
+    // Browsers have no game surface: privacy switching is a desktop-only feature.
+    privacy: {
+      state: async () => ({ revision: 0, veil: false }),
+      returnToGame: async () => undefined,
+      ready: async () => undefined,
+      unlocked: async () => undefined,
+      onPrepare: () => () => undefined,
+      onHide: () => () => undefined,
+      onQuitRequest: () => () => undefined,
+    },
   }
 }
 

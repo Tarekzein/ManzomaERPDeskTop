@@ -6,6 +6,7 @@ import { Button, ErrorBox, Spinner } from '@/components/ui'
 import { usePrefs, useT } from '@/store/prefs'
 import { useSession } from '@/store/session'
 import { LicenseContent } from './LicenseDialog'
+import { ReturnToGame } from '@/workspace/ReturnToGame'
 
 /** Fail closed before mounting any company, import or login UI. */
 export function LicenseGate({ children }: { children: ReactNode }) {
@@ -32,12 +33,15 @@ export function LicenseGate({ children }: { children: ReactNode }) {
     return () => { window.clearInterval(timer); window.removeEventListener('focus', changed); window.removeEventListener('erp:license-changed', changed) }
   }, [check])
   if (status?.valid) return <>{children}</>
-  if (!status && !error) return <Spinner label={t('جارٍ التحقق من الترخيص…', 'Verifying your license…')} />
+  if (!status && !error) return <div className="grid h-full place-items-center"><div className="grid justify-items-center gap-2"><Spinner label={t('جارٍ التحقق من الترخيص…', 'Verifying your license…')} /><ReturnToGame /></div></div>
   return <main className="auth-page h-full overflow-auto p-5 sm:p-12" data-license-gate>
     <section className="sheet auth-card mx-auto w-full max-w-[720px] p-5 sm:p-7">
       <div className="mb-5 flex items-start justify-between gap-4">
         <div><span className="auth-icon"><ShieldCheck size={26} /></span><h1 className="mb-1 mt-3 text-[23px] font-bold">{t('تفعيل التطبيق أولاً', 'Activate your application first')}</h1><p className="m-0 muted">{t('تحقق من الترخيص قبل تسجيل الدخول أو إنشاء شركة أو استيراد بيانات شركة سابقة.', 'Verify your license before signing in, creating a company or importing an existing company.')}</p></div>
-        <Button size="sm" variant="ghost" icon={Languages} lang={locale === 'ar' ? 'en' : 'ar'} onClick={() => void usePrefs.getState().update({ locale: locale === 'ar' ? 'en' : 'ar' })}>{locale === 'ar' ? 'English' : 'العربية'}</Button>
+        <div className="flex flex-wrap justify-end gap-1">
+          <ReturnToGame />
+          <Button size="sm" variant="ghost" icon={Languages} lang={locale === 'ar' ? 'en' : 'ar'} onClick={() => void usePrefs.getState().update({ locale: locale === 'ar' ? 'en' : 'ar' })}>{locale === 'ar' ? 'English' : 'العربية'}</Button>
+        </div>
       </div>
       {error ? <ErrorBox error={error} onRetry={() => void check()} /> : null}
       <LicenseContent onVerified={() => void check()} />

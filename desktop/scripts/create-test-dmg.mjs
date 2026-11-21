@@ -21,7 +21,7 @@ try {
   symlinkSync('/Applications',join(stage,'Applications'))
   const version = JSON.parse(readFileSync(join(root,'package.json'),'utf8')).version
   mkdirSync(output,{recursive:true})
-  const file = join(output,`ManzomaERP-${version}-${arch}.dmg`)
-  execFileSync('/usr/bin/hdiutil',['create','-volname',`ManzomaERP ${version} ${arch}`,'-srcfolder',stage,'-format','UDZO','-ov',file],{stdio:'inherit',timeout:300000})
+  const file = join(output,`XO-Arcade-${version}-${arch}.dmg`)
+  execFileSync('/usr/bin/hdiutil',['create','-volname',`XO Arcade ${version} ${arch}`,'-srcfolder',stage,'-format','UDZO','-ov',file],{stdio:'inherit',timeout:300000})
   console.log(`Test DMG ready: ${file}`)
 } finally { rmSync(stage,{recursive:true,force:true}) }

@@ -3,6 +3,7 @@ import type { CompanyProfile } from '@shared/types'
 import { api, ApiError, configureApi } from '@/lib/api'
 import { platform } from '@/lib/platform'
 import { queryClient } from '@/lib/query'
+import { usePrivacy } from '@/store/privacy'
 
 export interface SessionUser {
   id: number
@@ -108,7 +109,8 @@ export const useSession = create<SessionState>((set, get) => ({
     set({ phase: 'opening', error: null, profile })
     try {
       const result = await platform.profiles.open(profile.id)
-      configureApi({ baseUrl: result.baseUrl, company: result.company, token: null, mode: 'desktop', csrf: null, onUnauthorized: () => get().phase === 'ready' && set({ phase: 'login', user: null }) })
+      // An expired session (also from the idle lock or the privacy gate) offers the normal sign-in path.
+      configureApi({ baseUrl: result.baseUrl, company: result.company, token: null, mode: 'desktop', csrf: null, onUnauthorized: () => (get().phase === 'ready' || get().phase === 'locked') && set({ phase: 'login', user: null }) })
       const info = await api.get('/system/info')
       // The main process may replace a local/LAN profile with its online company after a move.
       set({ baseUrl: result.baseUrl, company: result.company, info, profile: result.profile })
@@ -120,6 +122,9 @@ export const useSession = create<SessionState>((set, get) => ({
           const me = await api.get('/auth/me')
           set({ user: me.user })
           await get().refreshLookups()
+          // A remembered token never bypasses the password on desktop: conceal
+          // first, then mount the workspace behind the gate.
+          usePrivacy.getState().sessionRestored()
           set({ phase: 'ready' })
           return
         } catch {
@@ -157,11 +162,15 @@ export const useSession = create<SessionState>((set, get) => ({
       set({ phase: 'ready', error: null })
       return
     }
+    // A login that was in flight when the user switched to the game must not
+    // expose the workspace when it completes later.
+    const startRevision = usePrivacy.getState().revision
     const result = await api.post('/auth/login', { username, password, device_name: `desktop:${navigator.platform}` })
     configureApi({ token: result.token })
     if (profile) await platform.auth.setToken(profile.id, result.token)
     set({ user: result.user })
     await get().refreshLookups()
+    usePrivacy.getState().loginCompleted(startRevision)
     set({ phase: 'ready', error: null })
   },
 

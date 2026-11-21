@@ -51,7 +51,7 @@ for (const target of targets) {
   if (testing && target === 'mac') flags.push('--config.mac.identity=-', '--config.mac.notarize=false', '--config.mac.hardenedRuntime=false', '--config.mac.timestamp=none')
   await command('node_modules/electron-builder/cli.js', flags, true)
   if (macOutput) {
-    if (testing) for (const arch of arches) await command('scripts/create-test-dmg.mjs',[resolve(macOutput,arch==='arm64'?'mac-arm64':'mac','ManzomaERP Desktop.app'),arch,macOutput])
+    if (testing) for (const arch of arches) await command('scripts/create-test-dmg.mjs',[resolve(macOutput,arch==='arm64'?'mac-arm64':'mac','XO Arcade.app'),arch,macOutput])
     mkdirSync(resolve(root, 'dist'), { recursive: true })
     for (const name of readdirSync(macOutput)) if (/\.(dmg|blockmap)$/.test(name)) copyFileSync(resolve(macOutput, name), resolve(root, 'dist', name))
     for (const name of ['mac', 'mac-arm64']) if (existsSync(resolve(macOutput, name))) {

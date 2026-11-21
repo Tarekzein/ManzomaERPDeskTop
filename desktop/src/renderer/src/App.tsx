@@ -10,6 +10,7 @@ import { CompanyPicker } from '@/features/boot/CompanyPicker'
 import { Login } from '@/features/boot/Login'
 import { BrowserCompanyGate, CompanyCodeEntry } from '@/features/boot/BrowserEntry'
 import { Shell } from '@/workspace/Shell'
+import { usePrivacy } from '@/store/privacy'
 
 export function App() {
   const prefs = usePrefs((s) => s.prefs)
@@ -18,6 +19,8 @@ export function App() {
     void usePrefs.getState().load()
     return platform.onBackendExit(() => toast.error(tr('توقف خادم البيانات المحلي. أعد فتح الشركة.', 'The local data server stopped. Open the company again.')))
   }, [])
+
+  useDesktopPrivacy()
 
   if (!prefs) return <Spinner />
   // Production browsers never mount desktop activation, local companies, LAN pairing or server settings.
@@ -29,11 +32,32 @@ function BrowserApplication() {
   const slug = browserCompanySlug()
   const { phase, info } = useSession()
   useWorkspaceSession()
+  // Browser tabs only; desktop window titles are pinned to the arcade name in the main process.
   useEffect(() => { if (info?.company?.name) document.title = `${info.company.name} — ManzomaERP` }, [info?.company?.name])
   if (!slug) return <CompanyCodeEntry />
   if (phase === 'login') return <Login />
   if (phase === 'ready' || phase === 'locked') return <Shell />
   return <BrowserCompanyGate slug={slug} />
+}
+
+/**
+ * Desktop game/ERP switching: follow the main process's prepare/hide
+ * transitions, drop any visible toasts on hide (no backlog is replayed), and
+ * answer application quit questions about unfinished work. No-op in browsers.
+ */
+function useDesktopPrivacy() {
+  useEffect(() => {
+    const authenticated = () => { const phase = useSession.getState().phase; return phase === 'ready' || phase === 'locked' }
+    const stop = usePrivacy.getState().init(authenticated)
+    let hides = usePrivacy.getState().hideCount
+    const unsubscribe = usePrivacy.subscribe((state) => { if (state.hideCount !== hides) { hides = state.hideCount; toast.dismiss() } })
+    const offQuit = platform.privacy.onQuitRequest(async (kind) => {
+      const workspace = useWorkspace.getState()
+      if (kind === 'dirty') return workspace.tabs.some((tab) => tab.dirty)
+      return workspace.settleAll(kind)
+    })
+    return () => { stop(); unsubscribe(); offQuit() }
+  }, [])
 }
 
 function useWorkspaceSession() {

@@ -22,7 +22,8 @@ export default defineConfig(() => ({
   plugins: [react(), tailwindcss(), {
     // The page is served by Laravel with its own CSP header; drop the desktop meta CSP that allows http: origins.
     name: 'manzoma-web-csp',
-    transformIndexHtml: (html: string) => html.replace(/\s*<meta\s+http-equiv="Content-Security-Policy"[\s\S]*?\/>/, '').replace('<title>ManzomaERP Desktop</title>', '<title>ManzomaERP</title>'),
+    // The browser ERP keeps its own name; the desktop HTML title is the arcade name.
+    transformIndexHtml: (html: string) => html.replace(/\s*<meta\s+http-equiv="Content-Security-Policy"[\s\S]*?\/>/, '').replace(/<title>[^<]*<\/title>/, '<title>ManzomaERP</title>'),
   }],
   build: { outDir: process.env.ERP_WEB_OUT_DIR ? resolve(process.env.ERP_WEB_OUT_DIR) : resolve(__dirname, '../backend/public/app-assets'), emptyOutDir: true, chunkSizeWarningLimit: 2500 },
 }))

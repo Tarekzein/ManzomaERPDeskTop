@@ -20,6 +20,8 @@ import { TabContext } from './TabContext'
 import { ErrorBoundary } from './ErrorBoundary'
 import { LockScreen } from './LockScreen'
 import { CommandPalette } from './CommandPalette'
+import { ReturnToGame } from './ReturnToGame'
+import { usePrivacy } from '@/store/privacy'
 
 export function Shell() {
   const { tabs, active, showArea, showView, close, pending, resolveGuard } = useWorkspace()
@@ -42,6 +44,8 @@ export function Shell() {
   const leave = (fn: () => void) => useWorkspace.getState().requestLeave(fn)
   useEffect(() => commands.on(command => {
     if (useSession.getState().phase !== 'ready') return
+    // Never act on the workspace while it is concealed behind the privacy gate.
+    if (usePrivacy.getState().concealed && usePrivacy.getState().enabled) return
     if (command === 'command-palette') setPaletteOpen(true)
     if (command === 'lock') useSession.getState().lock()
     if (command === 'switch-company') leave(() => { void useSession.getState().close() })
@@ -151,7 +155,9 @@ function AreaTabs({ views, selected, onSelect }: { views: AreaView[]; selected: 
 }
 
 /** Menu accelerators are CmdOrCtrl, so hints follow the platform. */
-const modKey = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl '
+const isMacPlatform = /Mac/.test(navigator.platform)
+const modKey = isMacPlatform ? '⌘' : 'Ctrl '
+const switchCompanyHint = isMacPlatform ? '⇧⌘C' : 'Ctrl+Shift+C'
 
 function Topbar({ onSearch }: { onSearch: () => void }) {
   const t = useT()
@@ -171,6 +177,7 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
         <kbd className="num rounded px-1.5 text-[11px]" style={{ border: '1px solid var(--rule)', background: 'var(--sheet-2)' }}>{modKey}K</kbd>
       </button>
       <div className="flex items-center gap-1">
+        <ReturnToGame />
         {quickActions.length > 0 && <MenuButton aria-label={t('جديد', 'New')} className="new-action" icon={Plus} variant="primary" items={quickActions.map(action => ({ label: t(action.ar, action.en), icon: action.icon, onSelect: () => open(action.path, { origin: 'global' }) }))}><span>{t('جديد', 'New')}</span></MenuButton>}
         {can('service.view') && (
           <Button variant="ghost" icon={Bell} onClick={() => open('/service/due')} aria-label={agenda > 0 ? t(`مواعيد الصيانة: ${agenda}`, `Maintenance reminders: ${agenda}`) : t('مواعيد الصيانة', 'Maintenance reminders')} title={t('مواعيد الصيانة', 'Maintenance reminders')} className="relative">
@@ -190,7 +197,7 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
             { label: t('ملفي الشخصي', 'My profile'), icon: UserRound, onSelect: () => open('/settings/profile') },
             { label: prefs?.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode'), icon: prefs?.theme === 'dark' ? Sun : Moon, onSelect: () => { void update({ theme: prefs?.theme === 'dark' ? 'light' : 'dark' }) } },
             { label: t('قفل الشاشة', 'Lock screen'), icon: Lock, hint: `${modKey}L`, onSelect: () => useSession.getState().lock() },
-            { label: t('تبديل الشركة', 'Switch company'), icon: Building2, onSelect: () => useWorkspace.getState().requestLeave(() => { void useSession.getState().close() }) },
+            { label: t('تبديل الشركة', 'Switch company'), icon: Building2, hint: isDesktop ? switchCompanyHint : undefined, onSelect: () => useWorkspace.getState().requestLeave(() => { void useSession.getState().close() }) },
             null,
             { label: t('تسجيل الخروج', 'Sign out'), icon: LogOut, danger: true, onSelect: () => useWorkspace.getState().requestLeave(() => { void useSession.getState().logout() }) },
           ]}
@@ -259,6 +266,9 @@ function useReminders() {
         for (const task of agenda.reminders as any[]) {
           if (seen.has(task.id)) continue
           seen.add(task.id)
+          // Concealed (game visible or behind the gate): suppress, and do not
+          // queue private reminder text to replay on return. The agenda keeps it.
+          if (usePrivacy.getState().enabled && usePrivacy.getState().concealed) continue
           const who = task.party?.name ?? task.lead?.company_name ?? task.lead?.name ?? ''
           void platform.notify(tr('تذكير متابعة', 'Follow-up reminder'), `${task.title}${who ? ' — ' + who : ''}`)
           toast(tr('تذكير متابعة', 'Follow-up reminder'), { description: task.title, action: { label: tr('فتح الأجندة', 'Open agenda'), onClick: () => useWorkspace.getState().open('/crm/agenda') } })

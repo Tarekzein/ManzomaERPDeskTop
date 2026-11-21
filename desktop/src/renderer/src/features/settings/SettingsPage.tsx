@@ -11,6 +11,7 @@ import { FileUp, KeyRound, Save, ScrollText } from 'lucide-react'
 import { api } from '@/lib/api'
 import { isDesktop, platform } from '@/lib/platform'
 import { tr, usePrefs, useT } from '@/store/prefs'
+import { useClearOnHide } from '@/store/privacy'
 import { can, useCan, useSession } from '@/store/session'
 import { useTab } from '@/workspace/TabContext'
 import { BRAND } from '@shared/brand'
@@ -186,6 +187,7 @@ function ProfileSection() {
   const user = useSession((s) => s.user)
   const [profile, setProfile] = useState({ name: user?.name ?? '', email: (user as any)?.email ?? '', phone: (user as any)?.phone ?? '' })
   const [pw, setPw] = useState({ current_password: '', password: '', password_confirmation: '' })
+  useClearOnHide(() => setPw({ current_password: '', password: '', password_confirmation: '' }))
   const recovery = useRecoverableDraft('my-profile', profile, value => { setProfile(value); tab.setDirty(true) })
   return (
     <div className="profile-editor grid gap-4" onChangeCapture={() => tab.setDirty(true)} style={{ gridTemplateColumns: '1fr 1fr' }}>

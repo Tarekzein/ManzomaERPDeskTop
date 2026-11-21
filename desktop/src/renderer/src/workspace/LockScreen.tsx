@@ -5,6 +5,8 @@ import { useT } from '@/store/prefs'
 import { Button, Field, Input } from '@/components/ui'
 import { Modal } from '@/components/Dialogs'
 import { useWorkspace } from '@/store/workspace'
+import { useClearOnHide } from '@/store/privacy'
+import { ReturnToGame } from './ReturnToGame'
 
 export function LockScreen() {
   const t = useT()
@@ -12,12 +14,15 @@ export function LockScreen() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  useClearOnHide(() => { setPassword(''); setError(null) })
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setBusy(true)
     setError(null)
+    const attempt = password
+    setPassword('')
     try {
-      await unlock(password)
+      await unlock(attempt)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -39,8 +44,11 @@ export function LockScreen() {
         <Field label={t('كلمة المرور', 'Password')} error={error}>
           <Input type="password" autoFocus value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
-        <div className="mt-4 flex justify-between gap-2">
-          <Button variant="ghost" onClick={() => useWorkspace.getState().requestLeave(() => { void logout() })}>{t('تسجيل الخروج', 'Sign out')}</Button>
+        <div className="mt-4 flex flex-wrap justify-between gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="ghost" onClick={() => useWorkspace.getState().requestLeave(() => { void logout() })}>{t('تسجيل الخروج', 'Sign out')}</Button>
+            <ReturnToGame />
+          </div>
           <Button type="submit" variant="primary" loading={busy}>{t('فتح', 'Unlock')}</Button>
         </div>
       </form>

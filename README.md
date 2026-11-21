@@ -1,5 +1,53 @@
 # ManzomaERP Desktop
 
+## XO Arcade: game-first desktop with private ERP access — 15 November 2026
+
+The desktop application is presented as **XO Arcade**, a complete offline tic-tac-toe game. Every
+launch opens the game; the ERP is not loaded, activated or started until it is asked for.
+
+- **Switch:** **Cmd + Shift + O** on macOS, **Ctrl + Shift + O** on Windows/Linux, while an app
+  window is focused. It works in both directions, from any screen, and with Arabic keyboard layouts
+  (the physical O key). The game shows no ERP button, hint or reference.
+- **Return to game:** every ERP screen (activation, company choice, login, password, lock screen and
+  workspaces) has a visible **Return to game / العودة إلى اللعبة** button.
+- **Password:** returning to an open, signed-in company shows an opaque password screen first. A
+  remembered sign-in never skips it. A wrong password, an expired session or no connection keeps
+  the company hidden. Activation and login are unchanged; a fresh login counts as the password.
+- **Automatic hiding:** minimizing, locking the computer (macOS/Windows) or sleep hide and lock the
+  ERP; restoring or waking shows the game. Switching to another app does not.
+- **Nothing is lost:** open tabs, typed values, drafts, running transactions and LAN sharing keep
+  going behind the game. Notifications, file/print dialogs and opened files wait until the ERP is
+  visible and unlocked; reminders that arrive meanwhile are not replayed.
+- **Switch company** moved to **Cmd/Ctrl + Shift + C**.
+- **Quitting** with unfinished work asks *Save drafts / Discard / Cancel* without showing any
+  details. A failed save keeps the app open.
+
+This conceals normal on-screen presentation only. Internal identifiers, the unchanged data folder
+(`manzoma-erp-desktop`) and installed files remain visible to anyone inspecting the computer. On
+Linux, Electron reports no screen-lock event, so locking the screen alone does not hide the ERP there
+(minimize and sleep do). The browser ERP is unchanged. Details and verification status:
+[implementation record](docs/xo-arcade-private-erp-implementation-plan.md).
+
+يُعرض تطبيق سطح المكتب باسم **XO Arcade** ويفتح دائماً على لعبة إكس أو. اضغط **Cmd + Shift + O** على
+ماك أو **Ctrl + Shift + O** على ويندوز/لينكس للانتقال إلى النظام، ويظهر زر **العودة إلى اللعبة** في كل
+شاشات النظام. العودة إلى شركة مفتوحة تتطلب كلمة مرور الحساب، ولا يُفقد أي عمل غير مكتمل.
+
+### Replacing the old application
+
+The app keeps the same application ID, data folder, license, encryption keys and companies.
+
+- **macOS:** quit the app, drag **XO Arcade** from the DMG to Applications, then move the old
+  **ManzomaERP Desktop.app** from Applications to the Trash. Removing the old bundle does **not**
+  remove `~/Library/Application Support/manzoma-erp-desktop`, where companies, the license and
+  drafts live. Never delete that folder.
+- **Windows:** run `XO-Arcade-Setup-<version>.exe` over the existing installation. The installer
+  keeps the same application ID, which is what lets it recognize and replace the old installation;
+  company data stays in `%APPDATA%\manzoma-erp-desktop`. *Not yet verified on a Windows machine:*
+  confirm after upgrading that only the XO Arcade shortcuts remain, and delete a leftover
+  **ManzomaERP** desktop shortcut by hand if one does (shortcuts only; never the data folder).
+- Developers can check the switch with `npm run verify:arcade` (built app or a packaged app path),
+  the game UI with `npm run verify:game-ui`, and the full packaged flow with `npm run verify:installed`.
+
 ## Browser access and moving companies online — 10 November 2026
 
 Online companies can also be used from a browser at `https://<server>/app/<companySlug>` with the
@@ -216,15 +264,16 @@ The macOS command builds both CPU architectures. Choose the matching file in `de
 
 | File | Target |
 |---|---|
-| `ManzomaERP-Setup-1.0.0.exe` | Windows x64 NSIS installer |
-| `ManzomaERP-1.0.0-x64.dmg` | Intel Mac |
-| `ManzomaERP-1.0.0-arm64.dmg` | Apple Silicon Mac |
+| `XO-Arcade-Setup-1.0.0.exe` | Windows x64 NSIS installer |
+| `XO-Arcade-1.0.0-x64.dmg` | Intel Mac |
+| `XO-Arcade-1.0.0-arm64.dmg` | Apple Silicon Mac |
+| `XO-Arcade-1.0.0-<arch>.AppImage` / `.deb` | Linux (built on a Linux host with `npm run dist:linux`) |
 | `SHA256SUMS` | SHA-256 checksums for the installers |
 
 Names follow the version in `desktop/package.json`. The directories `win-unpacked`, `mac` and
 `mac-arm64` expose unpacked build outputs (Mac paths link to a temporary signing workspace); distribute the EXE/DMG files instead. A `.blockmap` file
 is build metadata, not another installer. Verify checksums with `shasum -a 256` on macOS or
-`Get-FileHash .\ManzomaERP-Setup-1.0.0.exe -Algorithm SHA256` in PowerShell.
+`Get-FileHash .\XO-Arcade-Setup-1.0.0.exe -Algorithm SHA256` in PowerShell.
 
 `--test` disables distribution identity discovery; Mac apps use ad-hoc signing without
 notarization. Windows test installers are unsigned. They are for your own testing and can
@@ -306,8 +355,12 @@ correct URL and preserve the issuer database/key pair when moving that server.
 
 ### 2. Install and activate
 
-- Mac: open the DMG, drag **ManzomaERP Desktop** to Applications, eject the DMG and launch the app.
-- Windows: run the EXE and complete the NSIS installer. Launch it from the shortcut.
+- Mac: open the DMG, drag **XO Arcade** to Applications, eject the DMG and launch the app. If an
+  older **ManzomaERP Desktop.app** is installed, quit it and move that old bundle to the Trash
+  (see [Replacing the old application](#replacing-the-old-application)).
+- Windows: run the EXE and complete the NSIS installer. Launch it from the **XO Arcade** shortcut.
+- The app opens on the game. Press **Cmd + Shift + O** (macOS) or **Ctrl + Shift + O**
+  (Windows/Linux) to reach activation, then continue below.
 - Paste the copied activation key while the issuer is reachable. Company/login access remains
   locked until the signed device activation succeeds. No packaged development bypass is used.
 
@@ -369,11 +422,11 @@ into the client or installer. The helper uses temporary server databases and an 
 
 ```bash
 cd desktop
-npm run verify:installed -- "dist/mac/ManzomaERP Desktop.app"
+npm run verify:installed -- "dist/mac/XO Arcade.app"
 ```
 
-On Apple Silicon use `dist/mac-arm64/ManzomaERP Desktop.app`. On Windows run the helper on that
-Windows machine, passing the installed EXE or `dist/win-unpacked/ManzomaERP Desktop.exe` (not the
+On Apple Silicon use `dist/mac-arm64/XO Arcade.app`. On Windows run the helper on that
+Windows machine, passing the installed EXE or `dist/win-unpacked/XO Arcade.exe` (not the
 NSIS installer). The helper requires host PHP only to run its isolated issuer; the client uses
 its bundled PHP/backend. It exercises packaged activation, online registration/login, local
 creation/product save, local automation, an offline process restart and reconnection confirmation.
@@ -386,10 +439,10 @@ DevTools port for automation and closes the test app when finished; ordinary lau
 For an extra manual clean profile, launch with an **absolute** path:
 
 ```bash
-open -na "/Applications/ManzomaERP Desktop.app" --args --user-data-dir="/tmp/manzoma-manual-test"
+open -na "/Applications/XO Arcade.app" --args --user-data-dir="/tmp/manzoma-manual-test"
 ```
 
-In PowerShell: `& "C:\path\to\ManzomaERP Desktop.exe" --user-data-dir="C:\Manzoma-Manual-Test"`.
+In PowerShell: `& "C:\path\to\XO Arcade.exe" --user-data-dir="C:\Manzoma-Manual-Test"`.
 Omit the switch for normal use; the default company-data location remains unchanged. A separate
 profile has separate activation state and may consume another device seat with your real issuer.
 The automated helper uses an isolated issuer, so its test allocations do not consume real seats.

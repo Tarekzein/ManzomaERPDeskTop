@@ -9,17 +9,24 @@ import { basename } from 'node:path'
 import type { CompanyProfile, CreateLocalCompanyInput, DesktopPreferences, PdfRequest, PrintRequest, SaveFileRequest } from '../shared/types'
 import { backend } from './backend'
 import { backupDue, backupNow, exportBackup, openBackupFolder, restoreBackup } from './backup'
-import { buildMenu } from './menu'
 import { paths } from './paths'
 import { listPrinters, printHtml, saveHtmlAsPdf } from './printing'
 import { store } from './store'
 import { log } from './log'
 import { lanHost } from './lanHost'
 import { conversion, isConverted, isFrozen, readMarker } from './companyConversion'
+import { isErpSender, privateOutputAllowed, refreshMenu } from './presentation'
 
 // Translate native failures at the IPC boundary too, including callers that use toast messages.
 function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
   ipcMain.handle(channel, async (event, ...args) => {
+    // Privileged operations are only for the ERP window's main frame — never the
+    // game window, a subframe, or a hidden print window — on top of the input,
+    // licensing and permission checks each handler already performs.
+    if (!isErpSender(event)) {
+      log('ipc', `${channel} rejected from a non-ERP sender`)
+      throw new Error('Not permitted.')
+    }
     try {
       if (licensing.required() && (channel.startsWith('licensing:') || channel.startsWith('profiles:'))) await licensing.initialize()
       const result = await listener(event, ...args)
@@ -231,6 +238,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     creatingLocalCompany = true
     let reservation: ReturnType<typeof reserveCompanyDirectory> | undefined
     try {
+      if (!privateOutputAllowed()) return null
       const selected = await dialog.showOpenDialog(win() ?? undefined!, { properties: ['openFile'], filters: [{ name: 'Manzoma company backup', extensions: ['zip','sqlite','db'] }] })
       if (selected.canceled || !selected.filePaths[0]) return null
       // Revalidate after the file dialog: a license can expire while it is open.
@@ -297,50 +305,70 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle('drafts:remove', (_event, key: string) => drafts.remove(key))
 
   // ── Printing ──────────────────────────────────────────────────────
+  // Silent receipt printing is a background business operation and may finish
+  // while concealed. Anything that opens a dialog or a file waits for the ERP to
+  // be visible and unlocked, and PDF opening re-checks after its async work.
   handle('print:printers', () => listPrinters(win()))
-  handle('print:html', (_e, request: PrintRequest) => printHtml(sanitisePrint(request)))
-  handle('print:pdf', (_e, request: PdfRequest) => saveHtmlAsPdf(win(), { ...request, html: String(request.html), defaultName: basename(String(request.defaultName || 'document')) }))
+  handle('print:html', (_e, request: PrintRequest) => {
+    const clean = sanitisePrint(request)
+    if (!(clean.silent && clean.printer) && !privateOutputAllowed()) return { ok: false }
+    return printHtml(clean)
+  })
+  handle('print:pdf', (_e, request: PdfRequest) => {
+    if (!privateOutputAllowed()) return { ok: false }
+    return saveHtmlAsPdf(win(), { ...request, html: String(request.html), defaultName: basename(String(request.defaultName || 'document')) }, privateOutputAllowed)
+  })
 
   // ── Backups (local companies) ─────────────────────────────────────
-  handle('backup:export', () => (activeProfile ? exportBackup(win(), activeProfile) : { ok: false, error: 'No company open' }))
+  handle('backup:export', () => {
+    if (!activeProfile) return { ok: false, error: 'No company open' }
+    if (!privateOutputAllowed()) return { ok: false }
+    return exportBackup(win(), activeProfile, privateOutputAllowed)
+  })
   handle('backup:restore', async () => {
     if (!activeProfile || activeProfile.mode !== 'local') return { ok: false, error: 'Restore is available for local companies.' }
     if (isFrozen(activeProfile.id)) return { ok: false, error: 'This company is being moved online or has moved online. Restoring a backup here is not allowed.' }
+    if (!privateOutputAllowed()) return { ok: false }
     const result = await restoreBackup(win(), activeProfile)
     if (result.ok) await backend.start(activeProfile)
     return result
   })
-  handle('backup:open-folder', () => activeProfile && openBackupFolder(activeProfile))
+  handle('backup:open-folder', () => { if (activeProfile && privateOutputAllowed()) openBackupFolder(activeProfile) })
 
   // ── Preferences ───────────────────────────────────────────────────
   handle('prefs:get', () => store.prefs())
   handle('prefs:set', (_e, patch: Partial<DesktopPreferences>) => {
     const prefs = store.setPrefs(patch)
     const w = win()
-    if (w && patch.locale) buildMenu(w, prefs.locale)
+    // Rebuild only the visible mode's menu: a hidden ERP never reinstalls its menu over the game.
+    if (patch.locale) refreshMenu()
     if (w && patch.zoom) w.webContents.setZoomFactor(Math.min(Math.max(prefs.zoom, 0.7), 1.6))
     return prefs
   })
 
   // ── Files ─────────────────────────────────────────────────────────
   handle('files:save', async (_e, request: SaveFileRequest) => {
+    if (!privateOutputAllowed()) return { ok: false }
     const target = await dialog.showSaveDialog(win() ?? undefined!, { defaultPath: basename(request.defaultName), filters: request.filters })
     if (target.canceled || !target.filePath) return { ok: false }
     writeFileSync(target.filePath, Buffer.from(String(request.content), request.encoding === 'base64' ? 'base64' : 'utf8'))
     return { ok: true, path: target.filePath }
   })
   handle('files:open-text', async (_e, filters?: { name: string; extensions: string[] }[]) => {
+    if (!privateOutputAllowed()) return { ok: false }
     const choice = await dialog.showOpenDialog(win() ?? undefined!, { properties: ['openFile'], filters })
     if (choice.canceled || !choice.filePaths[0]) return { ok: false }
     return { ok: true, name: basename(choice.filePaths[0]), content: readFileSync(choice.filePaths[0], 'utf8') }
   })
 
   handle('shell:open-external', (_e, url: string) => {
-    if (/^https?:\/\//i.test(String(url))) void shell.openExternal(String(url))
+    if (/^https?:\/\//i.test(String(url)) && privateOutputAllowed()) void shell.openExternal(String(url))
   })
-  handle('shell:open-logs', () => void shell.openPath(paths.logs()))
+  handle('shell:open-logs', () => { if (privateOutputAllowed()) void shell.openPath(paths.logs()) })
 
+  // Suppressed in game mode and behind the privacy veil; nothing is queued for replay.
   handle('notify', (_e, title: string, body: string) => {
+    if (!privateOutputAllowed()) return
     if (Notification.isSupported()) new Notification({ title: String(title).slice(0, 120), body: String(body).slice(0, 400) }).show()
   })
 

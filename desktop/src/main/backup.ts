@@ -20,10 +20,15 @@ export async function backupNow(profile: CompanyProfile): Promise<string | null>
   return line ? (JSON.parse(line).path as string) : null
 }
 
-export async function exportBackup(parent: BrowserWindow | null, profile: CompanyProfile): Promise<{ ok: boolean; path?: string; error?: string }> {
+/**
+ * `canPrompt` is re-checked after the (possibly slow) backup: if the user has
+ * switched away meanwhile, the backup is kept but no save dialog is opened.
+ */
+export async function exportBackup(parent: BrowserWindow | null, profile: CompanyProfile, canPrompt: () => boolean = () => true): Promise<{ ok: boolean; path?: string; error?: string }> {
   try {
     const file = await backupNow(profile)
     if (!file) return { ok: false, error: 'No backup created' }
+    if (!canPrompt()) return { ok: false }
     const target = await dialog.showSaveDialog(parent ?? undefined!, { defaultPath: `${profile.name}-${basename(file)}`, filters: [{ name: 'Company backup', extensions: ['zip'] }] })
     if (target.canceled || !target.filePath) return { ok: false }
     copyFileSync(file, target.filePath)
