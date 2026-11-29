@@ -35,3 +35,6 @@ backend/storage/issuer-backups/
 
 # Compiled browser application (npm run build:web)
 backend/public/app-assets/
+
+# Desktop installers uploaded from /control (live on the server only)
+backend/public/downloads/

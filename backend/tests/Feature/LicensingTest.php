@@ -28,6 +28,7 @@ use Filament\Facades\Filament;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use App\Modules\Core\Http\Middleware\SelectCompany;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
@@ -634,6 +635,42 @@ class LicensingTest extends TestCase
             DB::connection('verification_cleanup')->statement("DROP DATABASE IF EXISTS `{$database}`");
             DB::purge('verification_cleanup');
             config(['erp.multi_company' => false, 'erp.company_db_prefix' => $prefix, 'erp.companies_registry' => $registry]);
+        }
+    }
+
+    public function test_shared_hosting_registration_creates_one_sqlite_file_per_company_only_when_enabled(): void
+    {
+        $registry = config('erp.companies_registry');
+        $prefix = config('erp.company_db_prefix');
+        $input = array_replace($this->registrationInput(), ['registration_id' => (string) Str::uuid()]);
+        $slug = 'company_'.str_replace('-', '', $input['registration_id']);
+        config(['erp.multi_company' => true, 'erp.sqlite_companies' => false, 'erp.company_db_prefix' => $this->keydir.'/erp_', 'erp.companies_registry' => $this->keydir.'/companies.json']);
+        try {
+            $license = $this->license(['mode' => 'online', 'max_companies' => 2]);
+            app(LicenseService::class)->activate($license->id.'.'.$license->activation_secret, $this->device(), '127.0.0.1');
+            // Without the explicit opt-in a SQLite server still refuses multi-company registration.
+            $this->postJson('/api/licensing/companies', $input, $this->headers(1, '/api/licensing/companies', method: 'POST'))->assertUnprocessable();
+            $this->assertFileDoesNotExist($this->keydir.'/erp_'.$slug);
+
+            config(['erp.sqlite_companies' => true]);
+            $this->postJson('/api/licensing/companies', $input, $this->headers(1, '/api/licensing/companies', method: 'POST'))->assertOk()->assertJsonPath('company.slug', $slug);
+            $this->postJson('/api/licensing/companies', $input, $this->headers(1, '/api/licensing/companies', method: 'POST'))->assertOk();
+            $this->assertFileExists($this->keydir.'/erp_'.$slug);
+            config(['database.connections.verify_company' => array_replace(config('database.connections.sqlite'), ['database' => $this->keydir.'/erp_'.$slug, 'url' => null])]);
+            $tenant = DB::connection('verify_company');
+            $this->assertSame(1, $tenant->table('users')->count());
+            $this->assertTrue(Hash::check($input['adminPassword'], $tenant->table('users')->value('password')));
+            $this->assertContains($slug, SelectCompany::registered());
+            $this->assertSame(1, LicensedCompany::count());
+
+            // A relative prefix would create files wherever PHP happens to run: refused.
+            config(['erp.company_db_prefix' => 'erp_']);
+            app(LicenseService::class)->activate($license->id.'.'.$license->activation_secret, $this->device(2), '127.0.0.1');
+            $this->postJson('/api/licensing/companies', array_replace($input, ['registration_id' => (string) Str::uuid()]), $this->headers(2, '/api/licensing/companies', method: 'POST'))
+                ->assertUnprocessable()->assertJsonPath('message', trans('Invalid company database prefix.', [], 'ar'));
+        } finally {
+            DB::purge('verify_company');
+            config(['erp.multi_company' => false, 'erp.sqlite_companies' => false, 'erp.company_db_prefix' => $prefix, 'erp.companies_registry' => $registry]);
         }
     }
 

@@ -21,6 +21,13 @@ Schedule::call(function () {
     }
 })->name('control-prune-nonces')->everyTenMinutes()->withoutOverlapping();
 
+// Shared hosting has no long-running worker: one pass per minute keeps its heartbeat fresh and resumes leased work.
+Schedule::command('erp:company-migrations-work --once')->everyMinute()->withoutOverlapping(60)
+    ->when(fn () => config('licensing.control_enabled') && config('erp.conversion.enabled') && config('erp.conversion.scheduled_worker'));
+
+Schedule::command('erp:desktop-releases-prune')->hourly()->withoutOverlapping(30)
+    ->when(fn () => config('licensing.control_enabled'));
+
 Schedule::command('erp:company-migrations-purge')->hourly()->withoutOverlapping(30)
     ->when(fn () => config('licensing.control_enabled'));
 

@@ -40,9 +40,8 @@ class CompanyRegistrationService
 
             $slug = config('erp.multi_company') ? 'company_'.str_replace('-', '', $data['registration_id']) : 'default';
             if (config('erp.multi_company')) {
-                $database = $this->database($slug);
-                abort_unless(in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true), 422, 'Multi-company server registration needs MySQL or MariaDB.');
-                abort_if(DB::selectOne('SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?', [$database]), 409, 'A database already exists for this company. Contact the server administrator.');
+                abort_unless(self::supportedDriver(), 422, 'Multi-company server registration needs MySQL or MariaDB.');
+                abort_if($this->databaseExists($slug), 409, 'A database already exists for this company. Contact the server administrator.');
             } else {
                 abort_if(app(InstallService::class)->isInstalled(), 409, 'This server already has a company. Ask the administrator to assign it to your license.');
             }
@@ -76,12 +75,62 @@ class CompanyRegistrationService
         return ['company' => ['slug' => $registration->slug, 'name' => $registration->name], 'certificate' => app(LicenseService::class)->certificate($device->license, $device)];
     }
 
+    /** MySQL/MariaDB databases, or one SQLite file per company when the server explicitly opts in (shared hosting). */
+    public static function supportedDriver(): bool
+    {
+        $driver = DB::connection()->getDriverName();
+
+        return in_array($driver, ['mysql', 'mariadb'], true) || ($driver === 'sqlite' && config('erp.sqlite_companies'));
+    }
+
+    private static function sqlite(): bool
+    {
+        return DB::connection()->getDriverName() === 'sqlite';
+    }
+
     private function database(string $slug): string
     {
         $database = config('erp.company_db_prefix').$slug;
-        abort_unless(preg_match('/^[a-zA-Z0-9_]{1,64}$/', $database), 422, 'Invalid company database prefix.');
+        if (self::sqlite()) {
+            // The prefix is a private folder path set by the server administrator; the slug is generated here.
+            abort_unless(preg_match('/^company_[a-z0-9]{1,32}$/', $slug) && preg_match('~^(/|[A-Za-z]:[\\\\/])~', $database), 422, 'Invalid company database prefix.');
+        } else {
+            abort_unless(preg_match('/^[a-zA-Z0-9_]{1,64}$/', $database), 422, 'Invalid company database prefix.');
+        }
 
         return $database;
+    }
+
+    private function databaseExists(string $slug): bool
+    {
+        $database = $this->database($slug);
+        if (self::sqlite()) {
+            return is_file($database) && filesize($database) > 0;
+        }
+
+        return (bool) DB::selectOne('SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = ?', [$database]);
+    }
+
+    private function createDatabase(string $database, array $connection): void
+    {
+        if (self::sqlite()) {
+            $folder = dirname($database);
+            if (! is_dir($folder) && ! @mkdir($folder, 0700, true) && ! is_dir($folder)) {
+                throw new \RuntimeException('Cannot create the company database folder.');
+            }
+            if (! is_file($database) && ! touch($database)) {
+                throw new \RuntimeException('Cannot create the company database file.');
+            }
+            @chmod($database, 0600);
+
+            return;
+        }
+        config(['database.connections.provisioning_admin' => $connection]);
+        try {
+            DB::connection('provisioning_admin')->statement("CREATE DATABASE IF NOT EXISTS `{$database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+        } finally {
+            DB::purge('provisioning_admin');
+        }
     }
 
     protected function install(string $slug, array $data): void
@@ -91,12 +140,7 @@ class CompanyRegistrationService
         $connection = config('database.connections.'.$previous);
         if (config('erp.multi_company')) {
             $database = $this->database($slug);
-            config(['database.connections.provisioning_admin' => $connection]);
-            try {
-                DB::connection('provisioning_admin')->statement("CREATE DATABASE IF NOT EXISTS `{$database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
-            } finally {
-                DB::purge('provisioning_admin');
-            }
+            $this->createDatabase($database, $connection);
             $connection['database'] = $database;
             $connection['url'] = null;
         }

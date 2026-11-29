@@ -1,5 +1,30 @@
 # ManzomaERP Desktop
 
+## Live server and desktop downloads — 21 November 2026
+
+The backend, licensing dashboard and browser ERP run at **https://erpdesk.manzomatech.com**
+(Hostinger shared hosting).
+
+- **`/`** is a public landing page with the latest Windows, macOS Apple Silicon and macOS Intel
+  installers and a company-code entry that opens `/app/<companySlug>` (online companies only).
+- **`/control` → Desktop downloads → Upload desktop version** uploads the `.exe` / `.dmg` you built
+  in resumable 8 MB parts (large files pass the hosting CDN). The newest *published* version of
+  each platform is the one offered; hide or delete older ones from the same page. Stable links:
+  `/download/windows`, `/download/mac_arm64`, `/download/mac_x64`; JSON at `/downloads/latest.json`.
+- Shared hosting cannot create MySQL databases, so the server runs with `ERP_SQLITE_COMPANIES=true`:
+  each online company is its own SQLite file under `storage/app/company-databases/`.
+- `desktop/.env.production` points builds at this server. Rebuild installers after changing it.
+- Redeploy code with `bash deploy/hostinger-deploy.sh`. It keeps `.env`, storage, company files,
+  signing keys and uploaded installers, and saves a recovery copy first.
+- **Moving a local company online** (Settings → Move company online on the main computer) is
+  enabled on this server. Its import worker runs once a minute from the scheduler, so the cron
+  job below is required; without it the desktop's readiness check reports the worker unavailable.
+- The scheduler needs one hPanel cron job (every minute):
+  `/usr/bin/php /home/u479622842/apps/erpdesk/artisan schedule:run`
+
+يعمل الخادم على **https://erpdesk.manzomatech.com**: صفحة رئيسية فيها روابط تنزيل ويندوز وماك والدخول
+من المتصفح للشركات الأونلاين، وترفع إصدارات سطح المكتب من لوحة الترخيص ← تنزيلات سطح المكتب.
+
 ## XO Arcade: game-first desktop with private ERP access — 15 November 2026
 
 The desktop application is presented as **XO Arcade**, a complete offline tic-tac-toe game. Every

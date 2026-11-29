@@ -14,6 +14,10 @@ return [
     // Server mode: one database per company, selected with the X-Company header.
     'multi_company' => (bool) env('ERP_MULTI_COMPANY', false),
     'company_db_prefix' => env('ERP_COMPANY_DB_PREFIX', 'erp_'),
+    // Shared hosting without CREATE DATABASE: with the default connection on SQLite, each server
+    // company is its own file named ERP_COMPANY_DB_PREFIX.<slug>, so set the prefix to a private
+    // folder path ending in a file prefix (for example /home/me/app/storage/app/company-databases/erp_).
+    'sqlite_companies' => (bool) env('ERP_SQLITE_COMPANIES', false),
     'companies_registry' => env('ERP_COMPANIES_REGISTRY', storage_path('app/companies.json')),
 
     'backup_path' => env('ERP_BACKUP_PATH', storage_path('backups')),
@@ -45,6 +49,25 @@ return [
         'lease_minutes' => (int) env('ERP_CONVERSION_LEASE_MINUTES', 10),
         'worker_heartbeat_seconds' => (int) env('ERP_CONVERSION_WORKER_HEARTBEAT', 120),
         'purge_hours' => 24,
+        // Hosts without long-running processes: the scheduler runs one worker pass every minute.
+        'scheduled_worker' => (bool) env('ERP_CONVERSION_SCHEDULED_WORKER', false),
+    ],
+
+    /*
+    | Desktop installers uploaded from /control and offered on the public landing page.
+    | Published files are served as static files from public/downloads; uploads arrive in
+    | resumable chunks so large installers pass proxies that cap request size.
+    */
+    'releases' => [
+        'public_dir' => 'downloads',
+        'uploads_path' => env('ERP_RELEASE_UPLOADS', storage_path('app/private/desktop-release-uploads')),
+        'chunk_bytes' => (int) env('ERP_RELEASE_CHUNK_BYTES', 8 * 1024 * 1024),
+        'max_bytes' => (int) env('ERP_RELEASE_MAX_BYTES', 2 * 1024 * 1024 * 1024),
+        'platforms' => [
+            'windows' => ['extensions' => ['exe', 'msi']],
+            'mac_arm64' => ['extensions' => ['dmg', 'pkg', 'zip']],
+            'mac_x64' => ['extensions' => ['dmg', 'pkg', 'zip']],
+        ],
     ],
 
     /*

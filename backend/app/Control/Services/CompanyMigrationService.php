@@ -162,7 +162,7 @@ class CompanyMigrationService
     {
         $driver = DB::connection(config('database.default'))->getDriverName();
 
-        return in_array($driver, ['mysql', 'mariadb'], true) || ($driver === 'sqlite' && app()->environment('testing'));
+        return in_array($driver, ['mysql', 'mariadb'], true) || ($driver === 'sqlite' && (config('erp.sqlite_companies') || app()->environment('testing')));
     }
 
     public function workerHealthy(): bool
@@ -434,7 +434,11 @@ class CompanyMigrationService
         $name = $this->databaseName($migration->destination_slug);
         $admin = DB::connection(config('database.default'));
         if ($admin->getDriverName() === 'sqlite') {
+            if (! is_dir(dirname($name))) {
+                @mkdir(dirname($name), 0700, true);
+            }
             touch($name);
+            @chmod($name, 0600);
         } else {
             $admin->statement("CREATE DATABASE `{$name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
         }
