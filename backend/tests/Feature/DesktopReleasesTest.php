@@ -131,6 +131,22 @@ class DesktopReleasesTest extends TestCase
         $this->assertSame(0, DesktopRelease::count());
     }
 
+    public function test_opening_the_livewire_endpoint_as_a_page_returns_to_the_dashboard(): void
+    {
+        $path = \Livewire\Mechanisms\HandleRequests\EndpointResolver::updatePath();
+        $this->get($path)->assertRedirect('/control');
+        $this->assertSame($path, app(\Livewire\Mechanisms\HandleRequests\HandleRequests::class)->getUpdateUri());
+    }
+
+    public function test_landing_page_renders_every_label_in_both_languages(): void
+    {
+        foreach (['ar' => 'rtl', 'en' => 'ltr'] as $locale => $dir) {
+            $this->get('/?lang='.$locale)->assertOk()->assertSee('dir="'.$dir.'"', false)->assertSee(__('landing.flow_title', [], $locale))
+                ->assertSee('id="download"', false)->assertSee('id="signin"', false)->assertDontSee('landing.');
+        }
+        $this->assertSame(array_keys(require lang_path('ar/landing.php')), array_keys(require lang_path('en/landing.php')));
+    }
+
     public function test_landing_offers_the_newest_published_installer_per_platform_and_counts_downloads(): void
     {
         $this->get('/')->assertOk()->assertSee(__('landing.not_available', [], 'ar'))->assertSee('/open', false);
