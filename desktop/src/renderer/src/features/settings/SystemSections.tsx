@@ -110,7 +110,7 @@ export function OpeningSection() {
     <div className="grid gap-4">
       {recovery.banner}
       <Sheet title={t('من أين تبدأ؟', 'Where to start')} bodyClassName="grid gap-2 p-4 text-[13px]">
-        <div>1. {t('أرصدة العملاء والموردين: من شاشة كل عميل/مورد ← "رصيد افتتاحي" (يسجل على حسابه مباشرة).', 'Customer and supplier balances: on each customer or supplier → "Opening balance" (posts to their account).')}</div>
+        <div>1. {t('أرصدة العملاء والموردين: من ملف العميل/المورد ← كشف الحساب ← "رصيد افتتاحي" (يسجل على حسابه مباشرة).', 'Customer and supplier balances: on the customer or supplier file → Statement → "Opening balance" (posts to their account).')}</div>
         <div>2. {t('بضاعة أول المدة:', 'Opening stock:')} <button className="link" onClick={() => navigate('/inventory/docs/opening/new')}>{t('مستند بضاعة أول المدة', 'an opening stock document')}</button> {t('بالكميات والتكلفة لكل مخزن.', 'with quantities and cost per warehouse.')}</div>
         <div>3. {t('أرصدة الخزائن والبنوك والأصول ورأس المال: في الجدول بالأسفل. الفرق يُرحّل تلقائياً لحساب "أرصدة افتتاحية".', 'Cash, bank, assets and capital: in the table below. Any difference goes to the "Opening balances" equity account.')}</div>
       </Sheet>

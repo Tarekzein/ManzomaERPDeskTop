@@ -9,7 +9,8 @@ let window
 const checks = [], errors = []
 const js = async code => { try { return await window.webContents.executeJavaScript(`(async()=>{ return ${code} })()`) } catch (error) { throw new Error(error.message+'\nExpression: '+code) } }
 async function wait(code) { const end=Date.now()+20000; while(Date.now()<end) { if(await js(`Boolean(await (${code}))`)) return; await new Promise(resolve=>setTimeout(resolve,100)) } throw new Error('Timeout: '+code+'\n'+await js('document.body.innerText.slice(-4500)')) }
-async function check(name, code) { assert.equal(await js(code),true,name);checks.push(name) }
+// Retry briefly: the state behind a check may settle one render after the click that caused it.
+async function check(name, code) { let value; for(let attempt=0;attempt<20;attempt++){value=await js(code);if(value===true)break;await new Promise(resolve=>setTimeout(resolve,100))} assert.equal(value,true,name);checks.push(name) }
 async function screenshot(name) { await js('document.fonts.ready.then(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))'); await js("Promise.all(document.getAnimations().filter(animation=>animation.constructor.name==='CSSTransition').map(animation=>animation.finished.catch(()=>{})))");let capture; for(let attempt=0;attempt<3;attempt++){try{capture=await window.webContents.capturePage();break}catch(error){if(attempt===2)throw error;await new Promise(resolve=>setTimeout(resolve,200))}} await writeFile(join(output,name+'.png'),capture.toPNG()) }
 async function click(text, scope='document.querySelector(".workspace-screen.foreground")') { await js(`(()=>{const root=${scope};const button=[...root.querySelectorAll('button')].find(button=>button.textContent.trim().startsWith(${JSON.stringify(text)}));if(!button)throw new Error('Missing button '+${JSON.stringify(text)});button.click()})()`) }
 async function fill(label,value,scope='document.querySelector(".workspace-screen.foreground")') { await wait(`[...${scope}.querySelectorAll('label.field')].some(field=>field.querySelector('span')?.textContent.startsWith(${JSON.stringify(label)}))`);await js(`(()=>{const field=[...${scope}.querySelectorAll('label.field')].find(field=>field.querySelector('span')?.textContent.startsWith(${JSON.stringify(label)}));for(const details of field.closest('details')?[field.closest('details')]:[])details.open=true;const input=field.querySelector('input');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,${JSON.stringify(String(value))});input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))})()`) }
@@ -23,9 +24,9 @@ app.whenReady().then(async()=>{
     await check('Nine direct workspaces replace the global tab strip',`document.querySelectorAll('.area-link').length===9 && !document.querySelector('.tabstrip')`)
     await wait(`document.querySelector('.today-page') && document.querySelector('.today-actions')`)
     await screenshot('en-today-wide')
-    await js(`(async()=>{window.lookups=await window.workspaceReview.api.get('/lookups');window.wh=window.lookups.warehouses.find(w=>!w.is_transit).id;window.unit=window.lookups.units[0].id;window.part=(await window.workspaceReview.api.post('/products',{name:'مسامير التحقق',name_en:'Verification screws',code:'SHELL-SCREW',type:'stock',base_unit_id:window.unit,initial_stock:{warehouse_id:window.wh,quantity:100,unit_cost:2}})).data})()`)
+    await js(`(async()=>{window.lookups=await window.workspaceReview.api.get('/lookups');window.wh=window.lookups.warehouses.find(w=>!w.is_transit).id;window.unit=window.lookups.units[0].id;window.part=(await window.workspaceReview.api.post('/products',{name:'Verification screws',code:'SHELL-SCREW',type:'stock',base_unit_id:window.unit,initial_stock:{warehouse_id:window.wh,quantity:100,unit_cost:2}})).data})()`)
     await js(`window.workspaceReview.area('inventory')`);await wait('document.querySelector(".workspace-screen.foreground")?.innerText.includes("Items")')
-    await click('New item');await fill('Item name','منتج جديد طويل الاسم');await fill('English name','A long verification assembly name');await fill('Code','SHELL-PRODUCT');await fill('Quantity (',10);await fill('Base-unit cost',30);await fill('Sale price',100)
+    await click('New item');await fill('Item name','A long verification assembly name');await fill('Code','SHELL-PRODUCT');await fill('Quantity (',10);await fill('Base-unit cost',30);await fill('Sale price',100)
     await js(`(()=>{document.querySelector('.workspace-screen.foreground').scrollTop=280;window.productScroll=document.querySelector('.workspace-screen.foreground').scrollTop;window.productDraftId=window.workspaceReview.state().active;window.workspaceReview.area('sales')})()`)
     await wait(`document.querySelector('.area-heading h1').textContent==='Sales'`)
     await js(`window.workspaceReview.area('inventory')`)
@@ -39,7 +40,7 @@ app.whenReady().then(async()=>{
     await js(`(()=>{const root=document.querySelector('.workspace-screen.foreground');[...root.querySelectorAll('label')].find(label=>label.textContent.includes('Automatically consume spare parts when sold')).querySelector('input').click()})()`)
     await click('Create a spare-part item')
     await wait(`document.querySelector('[role=dialog]')?.textContent.includes('Add without leaving your work')`)
-    await fill('Item name','قطعة جديدة من داخل المنتج','document.querySelector("[role=dialog]")');await fill('English name','Created inside parent','document.querySelector("[role=dialog]")');await fill('Code','RELATED-PART','document.querySelector("[role=dialog]")')
+    await fill('Item name','Created inside parent','document.querySelector("[role=dialog]")');await fill('Code','RELATED-PART','document.querySelector("[role=dialog]")')
     await click('Save','document.querySelector("[role=dialog]")')
     await wait(`!document.querySelector('[role=dialog]') && document.querySelector('.workspace-screen.foreground [role=combobox]')?.value.includes('Created inside parent')`)
     await check('Creating a spare part returns to and selects it in the parent recipe',`window.workspaceReview.state().active===window.productDraftId && document.querySelector('.workspace-screen.foreground [role=combobox]').value.includes('Created inside parent')`)
@@ -161,13 +162,14 @@ app.whenReady().then(async()=>{
     await check('Global search opens the actual saved product file',`window.workspaceReview.state().tabs.find(frame=>frame.id===window.workspaceReview.state().active).path==='/inventory/products/'+window.product.id`)
 
     window.setSize(1440,1050)
-    await go('/settings/roles');await wait(`document.querySelectorAll('.workspace-screen.foreground input[type=checkbox]').length>5`)
-    await js(`document.querySelector('.workspace-screen.foreground input[type=checkbox]').click()`)
+    await go('/settings/roles');await wait(`document.querySelectorAll('.workspace-screen.foreground .settings-workspace>div input[type=checkbox]').length>5`)
+    await js(`document.querySelector('.workspace-screen.foreground .settings-workspace>div input[type=checkbox]').click()`)
     await js(`window.workspaceReview.view('settings','/settings/company')`);await wait(`document.querySelector('[role=dialog]')?.textContent.includes('Keep your changes')`)
     await click('Keep editing','document.querySelector("[role=dialog]")')
     await js(`(()=>{const button=[...document.querySelectorAll('.workspace-screen.foreground button.option')][2];window.nextRoleName=button.querySelector('span').textContent;button.click()})()`)
     await wait(`document.querySelector('[role=dialog]')?.textContent.includes('Keep your changes')`)
     await click('Discard','document.querySelector("[role=dialog]")')
+    await wait(`[...document.querySelectorAll('.workspace-screen.foreground .sheet-head')].at(-1).textContent.includes(window.nextRoleName)`)
     await check('Changing a role protects edits and Discard opens the intended role',`[...document.querySelectorAll('.workspace-screen.foreground .sheet-head')].at(-1).textContent.includes(window.nextRoleName)`)
     await go('/forms/studio');await wait(`document.querySelector('.workspace-screen.foreground input[placeholder="water_source"]')`)
     await js(`(()=>{const input=document.querySelector('.workspace-screen.foreground input[placeholder="water_source"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'unfinished_field');input.dispatchEvent(new Event('input',{bubbles:true}));const select=document.querySelector('.workspace-screen.foreground select');select.value='products';select.dispatchEvent(new Event('change',{bubbles:true}))})()`)

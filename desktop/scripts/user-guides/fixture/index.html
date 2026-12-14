@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+  <head><meta charset="utf-8" /><title>guide</title></head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // Stand-in for the desktop bridge so screens render exactly as they do in the desktop application.
+      (function () {
+        var prefs = { locale: 'ar', theme: 'light', printers: {}, silentReceipt: false, receiptCopies: 1, autoBackup: { enabled: true, keep: 20, onExit: true }, zoom: 1 }
+        var drafts = new Map(), view = new URLSearchParams(location.search).get('view') || 'shell'
+        var noop = function () { return function () {} }
+        var license = view === 'activate' ? { required: true, valid: false } : { required: true, valid: true, customerName: 'النيل لفلاتر المياه', mode: 'hybrid', offlineSlots: 1, companies: 1, devices: 5, expiresAt: '2027-12-31T00:00:00Z', issuer: 'https://server.example.com', localCompanies: 0, unusedLocalSlots: 1, assignment: null }
+        window.__guide = { drafts: drafts, conversion: null, profiles: [] }
+        window.erp = {
+          isDesktop: true,
+          capabilities: { runtime: 'desktop', deviceLicensing: true, localCompanies: true, lanHosting: true, printerSelection: true, silentPrinting: true, directPdf: true, nativeBackup: true, fileSystemAccess: true, editableServer: true, drafts: 'encrypted-file', companyConversion: true },
+          conversion: { preflight: async function () { return { ok: true, destination: { slug: 'nile', url: 'https://server.example.com/app/company_nile', serverUrl: 'https://server.example.com' }, estimatedBytes: 14680064, limits: { chunkBytes: 4194304, maxBytes: 10737418240 }, blockers: [] } }, start: async function () { return null }, status: async function () { return window.__guide.conversion }, commit: async function () {}, cancel: async function () {}, onProgress: noop },
+          lan: { status: async function () { return { enabled: true, urls: ['https://192.168.1.20:9443'], port: 9443 } }, configure: async function () { return { enabled: true, urls: ['https://192.168.1.20:9443'], port: 9443 } }, invitation: async function () { return 'MANZOMA-LAN-XXXX-XXXX-XXXX' } },
+          licensing: { status: async function () { return license }, request: async function () { return '' }, activate: async function () { return license }, import: async function () { return license }, refresh: async function () { return license }, headers: async function () { return {} } },
+          app: { info: async function () { return { version: '1.1.0', platform: 'win32', isDev: false, userData: '', electron: '45' } }, diagnostics: async function () { return {} }, quit: async function () {} },
+          profiles: { list: async function () { return window.__guide.profiles }, joinLan: async function () {}, saveServer: async function () {}, remove: async function () {}, createLocal: async function () {}, createServer: async function () {}, importLocal: async function () { return null }, open: async function () {}, close: async function () {}, testServer: async function () { return { ok: true, companies: [] } } },
+          backend: { status: async function () { return { profileId: null, state: 'running' } }, logs: async function () { return '' } },
+          auth: { getToken: async function () { return null }, setToken: async function () {}, clearToken: async function () {} },
+          drafts: { get: async function (k) { return drafts.has(k) ? JSON.parse(drafts.get(k)) : null }, set: async function (k, v) { drafts.set(k, JSON.stringify(v)); return { persisted: true } }, remove: async function (k) { drafts.delete(k) } },
+          print: { printers: async function () { return [{ name: 'HP LaserJet', displayName: 'HP LaserJet A4', isDefault: true }, { name: 'XP-80', displayName: 'XP-80 Receipt', isDefault: false }] }, html: async function () { return { ok: true } }, pdf: async function () { return { ok: true } } },
+          backup: { exportTo: async function () { return { ok: true } }, restore: async function () { return { ok: false } }, openFolder: async function () {} },
+          prefs: { get: async function () { return Object.assign({}, prefs) }, set: async function (p) { Object.assign(prefs, p); return Object.assign({}, prefs) } },
+          files: { save: async function () { return { ok: true } }, openText: async function () { return { ok: false } } },
+          shell: { openExternal: async function () {}, openLogs: async function () {} }, notify: async function () {}, onMenu: noop, onBackendExit: noop,
+          privacy: { state: async function () { return { revision: 0, veil: false } }, returnToGame: async function () {}, ready: async function () {}, unlocked: async function () {}, onPrepare: noop, onHide: noop, onQuitRequest: noop },
+        }
+      })()
+    </script>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>

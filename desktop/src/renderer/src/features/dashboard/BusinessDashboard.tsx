@@ -1,14 +1,14 @@
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { AlarmClock, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, PackageOpen, Plus, RefreshCw, Timer, WalletCards } from 'lucide-react'
+import { AlarmClock, ArrowLeftRight, CalendarClock, ChevronLeft, ChevronRight, PackageOpen, RefreshCw, Timer, WalletCards } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useApi } from '@/lib/query'
 import { date, int, money, toNumber } from '@/lib/format'
 import { docLabel } from '@/lib/docTypes'
 import { nameOf, usePrefs, useT } from '@/store/prefs'
-import { useCan, useSession } from '@/store/session'
+import { useSession } from '@/store/session'
 import { navigate } from '@/store/workspace'
-import { QUICK_ACTIONS } from '@/workspace/routes'
-import { Button, ErrorBox, MenuButton, Money, Sheet, Spinner } from '@/components/ui'
+import { useAdvanced } from '@/store/simple'
+import { Button, ErrorBox, Money, Sheet, Spinner } from '@/components/ui'
 import { StatusPill } from '@/components/Status'
 
 /**
@@ -17,7 +17,7 @@ import { StatusPill } from '@/components/Status'
  */
 export default function Dashboard() {
   const t = useT()
-  const allowed = useCan()
+  const advanced = useAdvanced()
   const user = useSession((s) => s.user)
   const locale = usePrefs((s) => s.locale)
   const { data, isLoading, error, refetch, isFetching } = useApi<any>('/reports/dashboard', undefined, { refetchInterval: 120_000 })
@@ -35,31 +35,18 @@ export default function Dashboard() {
   if (data.treasury && toNumber(data.treasury.cheques_in_due_7) > 0) attention.push({ icon: WalletCards, label: t('شيكات واردة تستحق خلال أسبوع', 'Cheques to collect this week'), value: money(data.treasury.cheques_in_due_7), tone: 'amber', to: '/finance/cheques?due=7&direction=received' })
   if (data.treasury && toNumber(data.treasury.cheques_out_due_7) > 0) attention.push({ icon: WalletCards, label: t('شيكات صادرة تستحق خلال أسبوع', 'Our cheques due this week'), value: money(data.treasury.cheques_out_due_7), tone: 'red', to: '/finance/cheques?due=7&direction=issued' })
   if (data.payables && toNumber(data.payables.due_7) > 0) attention.push({ icon: CalendarClock, label: t('مستحقات موردين خلال أسبوع', 'Supplier bills due this week'), value: money(data.payables.due_7), tone: 'amber', to: '/docs/purchase_invoice?payment_status=open' })
-  if (data.crm?.tasks_overdue) attention.push({ icon: AlarmClock, label: t('متابعات متأخرة', 'Overdue follow-ups'), value: int(data.crm.tasks_overdue), tone: 'red', to: '/crm/agenda' })
-  if (data.crm?.tasks_today) attention.push({ icon: CalendarClock, label: t('متابعات اليوم', 'Today’s follow-ups'), value: int(data.crm.tasks_today), tone: 'ink', to: '/crm/agenda' })
+  if (advanced && data.crm?.tasks_overdue) attention.push({ icon: AlarmClock, label: t('متابعات متأخرة', 'Overdue follow-ups'), value: int(data.crm.tasks_overdue), tone: 'red', to: '/crm/agenda' })
+  if (advanced && data.crm?.tasks_today) attention.push({ icon: CalendarClock, label: t('متابعات اليوم', 'Today’s follow-ups'), value: int(data.crm.tasks_today), tone: 'ink', to: '/crm/agenda' })
   if (data.inventory?.low_stock) attention.push({ icon: PackageOpen, label: t('أصناف تحت حد الطلب', 'Items below reorder level'), value: int(data.inventory.low_stock), tone: 'amber', to: '/inventory/reports/reorder' })
   if (data.inventory?.expiring) attention.push({ icon: Timer, label: t('تشغيلات تنتهي خلال ٦٠ يوماً', 'Batches expiring within 60 days'), value: int(data.inventory.expiring), tone: 'amber', to: '/inventory/reports/expiry' })
   if (data.inventory?.transfers_in_transit) attention.push({ icon: ArrowLeftRight, label: t('تحويلات في الطريق لم تُستلم', 'Transfers awaiting receipt'), value: int(data.inventory.transfers_in_transit), tone: 'ink', to: '/inventory/docs/transfer' })
 
-  // One obvious next step; everything else waits behind "New".
-  const [primary, ...more] = QUICK_ACTIONS.filter((q) => !q.permission || allowed(q.permission))
-  const morning = new Date().getHours() < 12
-
   return (
     <div className="dashboard pb-10">
       <header className="flex flex-wrap items-end justify-between gap-4 px-6 pt-6 pb-4">
-        <div>
-          <div className="muted text-[13px]">{longDate}</div>
-          <h1 className="m-0 mt-1 text-[22px] font-semibold">{morning ? t(`صباح الخير، ${user?.name ?? ''}`, `Good morning, ${user?.name ?? ''}`) : t(`مساء الخير، ${user?.name ?? ''}`, `Good evening, ${user?.name ?? ''}`)}</h1>
-        </div>
+        <div className="muted text-[13px]">{longDate}</div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" icon={RefreshCw} loading={isFetching} onClick={() => void refetch()} aria-label={t('تحديث', 'Refresh')} title={t('تحديث', 'Refresh')} />
-          {more.length > 0 && (
-            <MenuButton icon={Plus} items={more.map((q) => ({ label: t(q.ar, q.en), icon: q.icon, onSelect: () => navigate(q.path) }))}>
-              {t('جديد', 'New')}
-            </MenuButton>
-          )}
-          {primary && <Button variant="primary" icon={primary.icon} onClick={() => navigate(primary.path)}>{t(primary.ar, primary.en)}</Button>}
         </div>
       </header>
 
@@ -186,7 +173,7 @@ export default function Dashboard() {
             </Sheet>
           )}
 
-          {data.crm && (
+          {advanced && data.crm && (
             <Sheet title={t('متابعة العملاء', 'Customer follow-up')} actions={<Button size="sm" variant="ghost" onClick={() => navigate('/crm/leads')}>{t('فتح', 'Open')}</Button>}>
               <div className="px-4 py-2">
                 <Row label={t('عملاء محتملون جدد هذا الشهر', 'New leads this month')} value={int(data.crm.new_leads_month)} />

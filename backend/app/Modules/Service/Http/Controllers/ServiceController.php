@@ -61,6 +61,18 @@ class ServiceController extends ApiController
         abort_unless($this->can('service.view_all') || $visit->technician_id === $this->user()->id, 403);
     }
 
+    private function isCoordinator(): bool
+    {
+        return $this->can('service.manage') && $this->can('service.view_all');
+    }
+
+    /** A technician carries out visits assigned to them; planning and prices stay with the coordinator. */
+    private function ownVisit(ServiceVisit $visit): void
+    {
+        $this->allow('service.complete');
+        abort_unless($visit->technician_id === $this->user()->id, 403);
+    }
+
     private function unitVisible(CustomerUnit $unit): void
     {
         abort_unless($this->can('service.view_all') || ServiceRequest::query()->where('unit_id', $unit->id)->whereHas('visits', fn ($q) => $q->where('technician_id', $this->user()->id))->exists(), 403);
@@ -396,7 +408,15 @@ class ServiceController extends ApiController
 
     public function saveVisit(Request $request, ?ServiceVisit $visit = null)
     {
-        $this->coordinator();
+        $coordinator = $this->isCoordinator();
+        if (! $coordinator) {
+            $visit ? $this->ownVisit($visit) : $this->coordinator();
+            // Who, when and where was planned by the coordinator; anything sent for it is ignored.
+            $request->merge(['request_id' => $visit->request_id, 'technician_id' => $visit->technician_id, 'warehouse_id' => $visit->warehouse_id, 'schedule' => false]);
+            foreach (['scheduled_start', 'scheduled_end'] as $column) {
+                $request->merge([$column => $visit->{$column}?->toIso8601String()]);
+            }
+        }
         $data = $request->validate(['request_id' => 'required|exists:service_requests,id', 'technician_id' => 'required|exists:users,id', 'warehouse_id' => 'required|exists:warehouses,id',
             'schedule' => 'sometimes|boolean', 'scheduled_start' => 'required_if:schedule,true|nullable|date', 'scheduled_end' => 'required_if:schedule,true|nullable|date|after:scheduled_start', 'report' => 'nullable|string|max:10000',
             'signature_attachment_id' => 'nullable|exists:attachments,id', 'attachment_ids' => 'nullable|array|max:20', 'attachment_ids.*' => 'integer|exists:attachments,id',
@@ -413,9 +433,13 @@ class ServiceController extends ApiController
             }
         }
 
-        return DB::transaction(function () use ($data, $visit) {
+        return DB::transaction(function () use ($data, $visit, $coordinator) {
             if ($visit) {
                 $visit = ServiceVisit::query()->whereKey($visit->id)->lockForUpdate()->firstOrFail();
+                if (! $coordinator) {
+                    $this->ownVisit($visit);
+                    abort_if($visit->status === 'draft', 422, __('Schedule or start the visit first.'));
+                }
                 abort_if(in_array($visit->status, ['completed', 'cancelled', 'reversed'], true), 422, 'Finalized visits are immutable.');
             }
             $technician = User::query()->whereKey($data['technician_id'])->where('is_active', true)->lockForUpdate()->firstOrFail();
@@ -436,6 +460,7 @@ class ServiceController extends ApiController
                 $visit = ServiceVisit::query()->create($attributes + ['entered_by' => $this->user()->id]);
             }
             if (array_key_exists('parts', $data)) {
+                $planned = $visit->parts()->get();
                 $visit->parts()->delete();
                 foreach ($data['parts'] ?? [] as $row) {
                     $product = Product::query()->with('units')->findOrFail($row['product_id']);
@@ -447,11 +472,24 @@ class ServiceController extends ApiController
                     if (($row['batch_id'] ?? 0) > 0) {
                         abort_unless(DB::table('batches')->where('id', $row['batch_id'])->where('product_id', $product->id)->exists(), 422);
                     }
-                    if ($row['billing'] !== 'billable') {
-                        $this->allow('service.free');
-                        abort_if(empty($row['free_reason']), 422, 'Provide a reason for free work.');
+                    $price = $row['unit_price'] ?? $product->sale_price;
+                    $approvedBy = null;
+                    // A line already agreed for this visit keeps its price and free/warranty approval.
+                    $match = $planned->first(fn ($part) => $part->product_id === $product->id && $part->billing === $row['billing'] && (int) $part->product_unit_id === (int) ($row['product_unit_id'] ?? 0));
+                    if (! $coordinator) {
+                        $price = $match?->unit_price ?? Money::round((float) $product->sale_price * (float) ($unit?->factor ?? 1));
                     }
-                    $visit->parts()->create(collect($row)->only(['product_id', 'product_unit_id', 'quantity', 'batch_id', 'billing', 'free_reason', 'serial_numbers'])->all() + ['base_quantity' => Money::qty($row['quantity'] * ($unit?->factor ?? 1)), 'unit_price' => $row['unit_price'] ?? $product->sale_price]);
+                    if ($row['billing'] !== 'billable') {
+                        abort_if(empty($row['free_reason']), 422, 'Provide a reason for free work.');
+                        if ($this->can('service.free')) {
+                            $approvedBy = $this->user()->id;
+                        } else {
+                            abort_unless($match && $match->approved_by && (float) $row['quantity'] <= (float) $match->quantity, 403, __('Free or warranty work needs approval.'));
+                            $approvedBy = $match->approved_by;
+                            $planned = $planned->reject(fn ($part) => $part->id === $match->id);
+                        }
+                    }
+                    $visit->parts()->create(collect($row)->only(['product_id', 'product_unit_id', 'quantity', 'batch_id', 'billing', 'free_reason', 'serial_numbers'])->all() + ['base_quantity' => Money::qty($row['quantity'] * ($unit?->factor ?? 1)), 'unit_price' => $price, 'approved_by' => $approvedBy]);
                 }
             }
             if (array_key_exists('stage_actions', $data)) {
@@ -476,11 +514,17 @@ class ServiceController extends ApiController
 
     public function transition(Request $request, ServiceVisit $visit)
     {
-        $this->coordinator();
         $data = $request->validate(['status' => 'required|in:scheduled,in_progress,cancelled']);
+        $coordinator = $this->isCoordinator();
+        if (! $coordinator) {
+            $data['status'] === 'in_progress' ? $this->ownVisit($visit) : $this->coordinator();
+        }
 
-        return DB::transaction(function () use ($visit, $data) {
+        return DB::transaction(function () use ($visit, $data, $coordinator) {
             $visit = ServiceVisit::query()->whereKey($visit->id)->lockForUpdate()->firstOrFail();
+            if (! $coordinator) {
+                $this->ownVisit($visit);
+            }
             $allowed = ['draft' => ['scheduled', 'cancelled'], 'scheduled' => ['in_progress', 'cancelled'], 'in_progress' => ['scheduled', 'cancelled']];
             abort_unless(in_array($data['status'], $allowed[$visit->status] ?? [], true), 422, 'Invalid visit transition.');
             abort_if($data['status'] === 'scheduled' && (! $visit->scheduled_start || ! $visit->scheduled_end), 422, 'Set the appointment time first.');
@@ -495,8 +539,8 @@ class ServiceController extends ApiController
         $this->allow('service.complete');
         $this->visitVisible($visit);
         $data = $request->validate(['completed_on' => 'required|date_format:Y-m-d', 'confirm_installation' => 'sometimes|boolean']);
-        if ($data['confirm_installation'] ?? false) {
-            $this->coordinator();
+        if (($data['confirm_installation'] ?? false) && ! $this->isCoordinator()) {
+            $this->ownVisit($visit);
         }
         $key = $request->header('Idempotency-Key');
         abort_unless(is_string($key) && strlen($key) >= 8 && strlen($key) <= 100, 422, 'Idempotency-Key is required.');

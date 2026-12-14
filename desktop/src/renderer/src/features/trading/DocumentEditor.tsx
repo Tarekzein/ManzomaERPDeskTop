@@ -4,6 +4,7 @@ import { SparePartsPanel } from './SparePartsPanel'
 import { RegisterSoldFilters } from '@/features/service/RegisterSoldFilters'
 import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
 import { useDynamicFields } from '@/features/forms/DynamicForm'
+import { useAdvanced } from '@/store/simple'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ArrowLeftRight, Ban, Check, CheckCheck, FileStack, HandCoins, Printer, ReceiptText, Save, Send, Stamp as StampIcon, Trash2, Undo2, X } from 'lucide-react'
@@ -49,6 +50,7 @@ export default function DocumentEditor() {
   const tab = useTab()
   const activeTab = useActiveTab()
   const allowed = useCan()
+  const advanced = useAdvanced()
   const type = tab.params.type as TradeType
   const meta = DOC_TYPES[type]
   const id = tab.params.id
@@ -406,13 +408,13 @@ export default function DocumentEditor() {
                   <Field label={t('أو مبلغ', 'or amount')}>
                     <NumberInput value={header.invoice_discount_amount} onChange={(v) => set({ invoice_discount_amount: Math.max(v, 0), invoice_discount_percent: 0 })} className="w-32" />
                   </Field>
-                  <Checkbox checked={header.price_includes_tax} onChange={(v) => set({ price_includes_tax: v })} label={t('الأسعار شاملة الضريبة', 'Prices include VAT')} />
+                  {(advanced || header.price_includes_tax || doc?.price_includes_tax || setting('sales.price_includes_tax', false)) && <Checkbox checked={header.price_includes_tax} onChange={(v) => set({ price_includes_tax: v })} label={t('الأسعار شاملة الضريبة', 'Prices include VAT')} />}
                 </div>
               )}
               <div className="totals-sheet ms-auto w-full max-w-[340px]">
                 <span className="muted">{t('الإجمالي قبل الخصم', 'Subtotal')}</span><Money value={totals.gross} />
                 {totals.discount > 0 && <><span className="muted">{t('الخصم', 'Discount')}</span><Money value={-totals.discount} paren /></>}
-                <span className="muted">{t('الصافي قبل الضريبة', 'Net before tax')}</span><Money value={totals.net} />
+                {totals.discount > 0 && <><span className="muted">{t('الصافي قبل الضريبة', 'Net before tax')}</span><Money value={totals.net} /></>}
                 <span className="muted">{t('ضريبة القيمة المضافة', 'VAT')}</span><Money value={totals.tax} />
                 <span className="grand">{t('الإجمالي', 'Total')}</span><Money value={totals.total} className="grand" currency={currency()} />
                 {totals.wht > 0 && <><span className="muted">{t('خصم وإضافة', 'Withholding tax')} {header.wht_rate}%</span><Money value={-totals.wht} paren /></>}

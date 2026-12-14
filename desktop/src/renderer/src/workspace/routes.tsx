@@ -1,5 +1,5 @@
 import { lazy } from 'react'
-import { AREAS } from './areas'
+import { AREAS, offeredView } from './areas'
 import type { LucideIcon } from 'lucide-react'
 import {
   ArrowLeftRight, BadgePercent, BarChart3, BookOpen, Boxes, Calculator, CalendarCheck, ClipboardCheck, ClipboardList, FileBarChart, FileClock, FileInput, FileMinus,
@@ -56,12 +56,12 @@ export interface RouteDef {
 
 const financeReportTitles: Record<string, [string, string]> = {
   'trial-balance': ['ميزان المراجعة', 'Trial balance'],
-  'income-statement': ['قائمة الدخل', 'Income statement'],
+  'income-statement': ['الأرباح والخسائر', 'Profit & loss'],
   'balance-sheet': ['الميزانية العمومية', 'Balance sheet'],
   'cash-flow': ['حركة النقدية', 'Cash movement'],
   vat: ['إقرار القيمة المضافة', 'VAT return'],
-  'aging-receivable': ['أعمار ديون العملاء', 'Receivables aging'],
-  'aging-payable': ['أعمار ديون الموردين', 'Payables aging'],
+  'aging-receivable': ['ديون العملاء', 'Customer debts'],
+  'aging-payable': ['مستحقات الموردين', 'Supplier debts'],
 }
 const inventoryReportTitles: Record<string, [string, string]> = {
   expiry: ['أصناف قاربت الصلاحية', 'Expiring batches'],
@@ -138,6 +138,8 @@ export interface MenuItem {
   en: string
   icon: LucideIcon
   permission?: string | string[]
+  advanced?: boolean
+  needs?: string
 }
 
 export interface MenuGroup {
@@ -234,7 +236,7 @@ export const MENU: MenuGroup[] = AREAS.map(area => ({
 }))
 
 export function menuItemVisible(item: MenuItem, allowed: (permission: string | string[]) => boolean): boolean {
-  return !item.permission || allowed(item.permission)
+  return (!item.permission || allowed(item.permission)) && offeredView(item, allowed)
 }
 
 export const QUICK_ACTIONS: MenuItem[] = [

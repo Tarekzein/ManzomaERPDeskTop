@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { Stamp } from 'lucide-react'
 import { Modal } from '@/components/Dialogs'
 import { Button, Check, Field, Input, NumberInput, Select } from '@/components/ui'
-import { docLabel, METHODS, type TradeType } from '@/lib/docTypes'
+import { useAdvanced } from '@/store/simple'
+import { docLabel, paymentMethods, type TradeType } from '@/lib/docTypes'
 import { money, today } from '@/lib/format'
 import { nameOf, usePrefs, useT } from '@/store/prefs'
 import { currency, useSession } from '@/store/session'
@@ -14,6 +15,7 @@ export function PostDialog({ type, total, onClose, onPost, busy }: { type: Trade
   const t = useT()
   const rtl = usePrefs((state) => state.locale === 'ar')
   const user = useSession((state) => state.user)
+  const advanced = useAdvanced()
   const cashAccounts = useSession((state) => state.lookups?.cash_accounts ?? [])
   const isInvoice = type === 'sales_invoice' || type === 'purchase_invoice'
   const isReturn = type.endsWith('return')
@@ -70,7 +72,7 @@ export function PostDialog({ type, total, onClose, onPost, busy }: { type: Trade
             setMethod(next)
             const allowed = cashAccounts.filter((account: any) => next === 'cheque' ? account.type === 'bank' : next === 'cash' ? account.type === 'cash' : true)
             if (!allowed.some((account: any) => account.id === cashId)) setCashId(allowed[0]?.id ?? null)
-          }} options={Object.entries(METHODS).map(([key, labels]) => ({ value: key, label: t(...labels) }))} /></Field>}
+          }} options={paymentMethods(advanced, method).map(([key, labels]) => ({ value: key, label: t(...labels) }))} /></Field>}
           {(method !== 'cheque' || type === 'purchase_invoice') && <Field label={method === 'cheque' ? t('البنك المسحوب عليه', 'Drawn on bank') : t('الخزينة / البنك', 'Cash box / bank')} error={submitted ? cashError : null}><Select value={cashId ?? ''} placeholder={t('اختر الحساب', 'Choose account')} onChange={(event) => setCashId(Number(event.target.value) || null)} options={eligibleAccounts.map((account: any) => ({ value: account.id, label: nameOf(account) }))} /></Field>}
           {method === 'cheque' && <>
             <Field label={t('رقم الشيك', 'Cheque number')} error={submitted ? numberError : null}><Input value={cheque.number} onChange={(event) => setCheque({ ...cheque, number: event.target.value })} /></Field>

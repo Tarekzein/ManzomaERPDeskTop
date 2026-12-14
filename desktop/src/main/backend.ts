@@ -113,7 +113,8 @@ class BackendManager {
       `--locale=${input.locale}`,
     ]
     if (input.taxNumber) args.push(`--tax-number=${input.taxNumber}`)
-    if (input.demo) args.push('--demo')
+    // Sample data is for development only; installed copies always start empty.
+    if (input.demo && paths.isDev) args.push('--demo')
     // The password travels in the environment, not on the command line.
     const output = await this.artisan(profile.id, args, { ERP_ADMIN_PASSWORD: input.adminPassword }, 600_000)
     const line = output.trim().split('\n').filter((l) => l.startsWith('{')).pop()

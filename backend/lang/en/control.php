@@ -169,7 +169,7 @@ return [
 
     // Desktop downloads
     'releases' => 'Desktop downloads',
-    'release' => 'Desktop version',
+    'release_record' => 'Desktop version',
     'platform_windows' => 'Windows (64-bit)',
     'platform_mac_arm64' => 'macOS — Apple Silicon (M1–M4)',
     'platform_mac_x64' => 'macOS — Intel',

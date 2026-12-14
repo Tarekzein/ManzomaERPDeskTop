@@ -32,7 +32,7 @@ class DesktopReleaseResource extends Resource
 
     public static function getModelLabel(): string
     {
-        return __('control.release');
+        return __('control.release_record');
     }
 
     public static function getPluralModelLabel(): string

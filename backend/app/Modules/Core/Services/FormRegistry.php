@@ -55,7 +55,7 @@ class FormRegistry
             'customer-units' => ['customer_units', CustomerUnit::class, ['service.view'], ['service.manage']],
             'maintenance-profiles' => ['maintenance_profiles', MaintenanceProfile::class, ['service.view'], ['service.settings']],
             'service-requests' => ['service_requests', ServiceRequest::class, ['service.view'], ['service.manage']],
-            'service-visits' => ['service_visits', ServiceVisit::class, ['service.view'], ['service.manage']],
+            'service-visits' => ['service_visits', ServiceVisit::class, ['service.view'], ['service.manage', 'service.complete']],
         ];
         foreach (CrudController::resources() as $key => $resource) {
             $forms[$key] = [(new $resource['model'])->getTable(), $resource['model'], [$resource['view'] ?? $resource['manage']], [$resource['manage']]];

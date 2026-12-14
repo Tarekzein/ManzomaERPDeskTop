@@ -6,6 +6,7 @@ import { api } from '@/lib/api'
 import { money, qty, toNumber } from '@/lib/format'
 import { nameOf, useT } from '@/store/prefs'
 import { useSession } from '@/store/session'
+import { useAdvanced } from '@/store/simple'
 import { ProductPicker } from '@/components/Pickers'
 import { Input, NumberInput } from '@/components/ui'
 
@@ -61,6 +62,10 @@ export function LineGrid({ lines, setLines, readOnly, kind, partyId, priceListId
   const [scan, setScan] = useState('')
   const [batches, setBatches] = useState<Record<number, any[]>>({})
   const trackBatches = lines.some((l) => l.product?.track_batches)
+  const advanced = useAdvanced()
+  // Tax follows the item and one-unit items need no unit choice; both return when they matter.
+  const showTax = advanced || lines.some((l) => l.product_id && !readOnly && !isReturn && l.product?.tax_rate_id !== undefined && (l.tax_rate_id ?? null) !== (l.product.tax_rate_id ?? null))
+  const showUnit = advanced || lines.some((l) => (l.product?.units?.length ?? 0) > 1)
 
   const update = (key: string, patch: Partial<DocLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
 
@@ -110,7 +115,7 @@ export function LineGrid({ lines, setLines, readOnly, kind, partyId, priceListId
     table.current?.querySelector<HTMLElement>(selector)?.focus()
   }
 
-  const order = ['product', 'unit', 'qty', 'price', 'disc', 'tax']
+  const order = ['product', ...(showUnit ? ['unit'] : []), 'qty', 'price', 'disc', ...(showTax ? ['tax'] : [])]
   const onEnter = (e: React.KeyboardEvent, line: DocLine, cell: string) => {
     if (e.key !== 'Enter') return
     e.preventDefault()
@@ -171,12 +176,12 @@ export function LineGrid({ lines, setLines, readOnly, kind, partyId, priceListId
             <tr>
               <th style={{ width: 32 }}>#</th>
               <th style={{ minWidth: 260 }}>{t('الصنف', 'Item')}</th>
-              <th style={{ width: 110 }}>{t('الوحدة', 'Unit')}</th>
+              {showUnit && <th style={{ width: 110 }}>{t('الوحدة', 'Unit')}</th>}
               {trackBatches && <th style={{ width: kind === 'purchase' ? 230 : 160 }}>{t('التشغيلة', 'Batch')}</th>}
               <th className="amount" style={{ width: 90 }}>{t('الكمية', 'Qty')}</th>
               <th className="amount" style={{ width: 110 }}>{t('السعر', 'Price')}</th>
               <th className="amount" style={{ width: 80 }}>{t('خصم %', 'Disc. %')}</th>
-              <th style={{ width: 120 }}>{t('الضريبة', 'Tax')}</th>
+              {showTax && <th style={{ width: 120 }}>{t('الضريبة', 'Tax')}</th>}
               <th className="amount" style={{ width: 120 }}>{t('الإجمالي', 'Amount')}</th>
               {!readOnly && <th style={{ width: 36 }} />}
             </tr>
@@ -215,7 +220,7 @@ export function LineGrid({ lines, setLines, readOnly, kind, partyId, priceListId
                       </div>
                     )}
                   </td>
-                  <td>
+                  {showUnit && <td>
                     {readOnly || isReturn ? (
                       <span className="px-2">{nameOf(units.find((u: any) => u.id === line.product_unit_id)?.unit)}</span>
                     ) : (
@@ -241,7 +246,7 @@ export function LineGrid({ lines, setLines, readOnly, kind, partyId, priceListId
                         ))}
                       </select>
                     )}
-                  </td>
+                  </td>}
                   {trackBatches && (
                     <td>
                       {!line.product?.track_batches ? null : readOnly || isReturn ? (
@@ -283,7 +288,7 @@ export function LineGrid({ lines, setLines, readOnly, kind, partyId, priceListId
                       <NumberInput small data-line={line.key} data-cell="disc" value={line.discount_percent} onChange={(v) => update(line.key, { discount_percent: Math.min(Math.max(v, 0), 100), discount_amount: 0 })} onKeyDown={(e) => onEnter(e, line, 'disc')} disabled={!line.product_id} />
                     )}
                   </td>
-                  <td>
+                  {showTax && <td>
                     {readOnly || isReturn ? (
                       <span className="px-2">{nameOf(taxRates.find((r: any) => r.id === line.tax_rate_id)) || '—'}</span>
                     ) : (
@@ -292,7 +297,7 @@ export function LineGrid({ lines, setLines, readOnly, kind, partyId, priceListId
                         {taxRates.map((r: any) => <option key={r.id} value={r.id}>{nameOf(r)}</option>)}
                       </select>
                     )}
-                  </td>
+                  </td>}
                   <td className="amount num font-medium">{line.product_id && c ? money(c.total) : ''}</td>
                   {!readOnly && (
                     <td>

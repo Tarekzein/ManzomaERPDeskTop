@@ -169,7 +169,7 @@ return [
 
     // Desktop downloads
     'releases' => 'تنزيلات سطح المكتب',
-    'release' => 'إصدار سطح المكتب',
+    'release_record' => 'إصدار سطح المكتب',
     'platform_windows' => 'ويندوز (64 بت)',
     'platform_mac_arm64' => 'ماك — Apple Silicon (M1–M4)',
     'platform_mac_x64' => 'ماك — Intel',

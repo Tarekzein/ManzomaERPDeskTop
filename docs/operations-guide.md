@@ -118,6 +118,20 @@ company. Conversion reuses the company's existing allocation, including on a one
 
   Create the two empty databases first. The tests refuse any database name without these prefixes.
 
+### Arabic sample company for development
+
+One Arabic sample company that fills every area: sales, purchasing, stock (vans, serials, spare
+parts, a count in progress), treasury and cheques, journals, CRM, and the full service cycle
+(installation, maintenance, warranty repair, follow-ups). It has one user per role, all with password
+`password`: `ahmed`/`karim` salespeople, `hany` sales manager, `mona` accountant, `mahmoud`
+storekeeper, `sara` cashier, `sherif` purchaser, `noha` service coordinator, and `tech`/`youssef`
+technicians.
+
+- Desktop in dev (`npm run dev`): when you create a company, the last step has
+  "تحميل بيانات تجريبية بالعربية", ticked by default. Installed builds never show it.
+- Backend only: `php artisan migrate:fresh --seed` creates the company (`admin` / `password`)
+  with the data. `php artisan erp:demo` adds it to an installed company, and only once.
+
 ### Local demo data for testing (never in production)
 
 With `ERP_MULTI_COMPANY=true`, a dedicated `ERP_COMPANY_DB_PREFIX` (for example `erp_desktop_`),

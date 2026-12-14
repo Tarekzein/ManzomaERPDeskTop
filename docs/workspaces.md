@@ -2,6 +2,23 @@
 
 Updated 8 November 2026. This guide covers the redesigned desktop application. Existing stock, accounting, permissions and spare-parts rules still run through the same backend services.
 
+## Simple screens by default — 1 December 2026
+
+The application opens with daily screens only. **Settings → Show advanced tools** (remembered on that computer) brings back everything else. Nothing was deleted: data, permissions, saved links and drafts are unchanged, an open advanced page stays listed, and a role whose only pages are advanced (for example accounting) always sees them.
+
+| Workspace | Daily | With advanced tools |
+|---|---|---|
+| Customers | Customers | Potential customers, tasks, contact history |
+| Sales | Invoices, returns | Orders, quotations |
+| Products & stock | Products, warehouse quantities, transfers, adjustments, low stock | Counts, opening stock, expiry, slow movers |
+| Purchasing | Invoices, suppliers, returns | Orders, goods receipts |
+| Service | Maintenance due, requests, visits, customer filters | Follow-up queue, exports |
+| Money | Cash & banks, collections, supplier payments, expenses | Transfers list, cheques (and cheque payment), journals, chart of accounts |
+| Reports | Overview, sales, profit & loss, customer and supplier debts | VAT, trial balance, balance sheet, cash movement, salespeople and the rest |
+| Settings | Company, sales & tax, maintenance, printing, warehouses, items, import, users, backups, device | Inventory, numbering, branches, taxes, CRM, forms, roles, fiscal years, opening balances, audit log |
+
+يفتح البرنامج بالشاشات اليومية فقط. لإظهار باقي الأدوات: **الإعدادات ← إظهار الأدوات المتقدمة**. لم تُحذف أي بيانات أو صلاحيات.
+
 ## Everyday use
 
 Choose a business area from the sidebar, then choose its **View**. There is no global tab strip. Returning to an area brings back its last screen, including unfinished forms. **Today** also lists unfinished work with a Continue action.

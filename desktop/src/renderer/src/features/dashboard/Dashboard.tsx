@@ -1,5 +1,5 @@
 import { apiDateTime } from '@/features/forms/dateTime'
-import { ArrowUpRight, CalendarCheck, CalendarDays, CalendarRange, ClipboardList, Clock3, HandCoins, Package, PackagePlus, Plus, ReceiptText, RefreshCw, Sparkles, type LucideIcon } from 'lucide-react'
+import { ArrowUpRight, CalendarCheck, CalendarDays, CalendarRange, ClipboardList, Clock3, HandCoins, Package, PackagePlus, Plus, ReceiptText, RefreshCw, type LucideIcon } from 'lucide-react'
 import { useApi } from '@/lib/query'
 import { today } from '@/lib/format'
 import { nameOf, usePrefs, useT } from '@/store/prefs'
@@ -17,15 +17,7 @@ export default function Dashboard() {
   const { data, isLoading, isFetching, error, refetch } = useApi<any>('/operations/today')
   const businessDate = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-EG' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Africa/Cairo' }).format(new Date(`${data?.business_date ?? today()}T12:00:00Z`))
   return <div className="today-page grid gap-5">
-    <section className="today-intro">
-      <header className="today-heading">
-        <div>
-          <div className="today-eyebrow"><Sparkles size={14} />{t('مساحة العمل', 'YOUR WORKSPACE')}</div>
-          <h1>{t('اليوم', 'Today')}</h1>
-          <p>{t('العملاء والزيارات والمخزون؛ خطوات يومك واضحة أمامك.', 'Customers, visits and stock. A clear view of the day ahead.')}</p>
-        </div>
-        <div className="today-tools"><span className="today-date"><CalendarDays size={16} /><time dateTime={data?.business_date ?? today()}>{businessDate}</time></span><Button size="sm" icon={RefreshCw} loading={isFetching && !isLoading} onClick={() => void refetch()}>{t('تحديث', 'Refresh')}</Button></div>
-      </header>
+    <section className="today-intro today-bar">
       <div className="today-actions">
         {allowed('service.manage') && allowed('service.view_all') && <Button variant="primary" icon={ClipboardList} onClick={() => navigate('/service/requests?new=1')}>{t('طلب خدمة', 'New service request')}</Button>}
         {allowed('customers.manage') && <Button icon={Plus} onClick={() => navigate('/parties/customers?new=1')}>{t('عميل جديد', 'New customer')}</Button>}
@@ -33,10 +25,10 @@ export default function Dashboard() {
         {allowed('vouchers.manage') && <Button icon={HandCoins} onClick={() => navigate('/finance/vouchers/receipt/new')}>{t('تحصيل', 'Receive payment')}</Button>}
         {allowed('purchases.invoices') && <Button icon={PackagePlus} onClick={() => navigate('/docs/purchase_invoice/new')}>{t('شراء بضاعة', 'Buy stock')}</Button>}
       </div>
+      <div className="today-tools"><span className="today-date"><CalendarDays size={16} /><time dateTime={data?.business_date ?? today()}>{businessDate}</time></span><Button size="sm" variant="ghost" icon={RefreshCw} loading={isFetching && !isLoading} onClick={() => void refetch()} aria-label={t('تحديث', 'Refresh')} title={t('تحديث', 'Refresh')} /></div>
     </section>
     <SetupGuideCard />
     <UnfinishedWork />
-    <BusinessTasks />
     {error ? <ErrorBox error={error} onRetry={() => void refetch()} /> : isLoading ? <Spinner /> : <>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {data?.service && <>
@@ -46,6 +38,7 @@ export default function Dashboard() {
         </>}
         {data?.stock && <WorkCount icon={Package} label={t('تنبيهات نواقص المخزون', 'Low-stock alerts')} count={data.stock.low_stock} path="/inventory/reports/reorder" tone="warning" hint={data.stock.low_stock ? t('راجع القطع قبل الزيارة القادمة', 'Check parts before the next visit') : t('لا توجد تنبيهات نواقص', 'No low-stock alerts')} />}
       </div>
+      <BusinessTasks />
       {data?.service && <div className="grid items-start gap-5 lg:grid-cols-2">
         <Sheet title={t('مواعيد اليوم', 'Today’s appointments')} actions={<Button variant="ghost" size="sm" onClick={() => navigate('/service/visits')}>{t('كل الزيارات', 'All visits')}<ArrowUpRight size={14} className="flow-arrow" /></Button>} bodyClassName="grid gap-3 p-5">
           {!data.service.visits.length && <div className="queue-empty"><CalendarCheck /><strong>{t('لا توجد مواعيد اليوم', 'No appointments today')}</strong><span>{t('ستظهر المواعيد الجديدة هنا عند جدولتها.', 'New appointments appear here when scheduled.')}</span></div>}
@@ -65,7 +58,6 @@ export default function Dashboard() {
           </div>}
         </Sheet>
       </div>}
-      {data?.stock?.alerts.length > 0 && <Sheet title={t('قطع تحتاج شراء أو تموين', 'Parts to buy or replenish')} bodyClassName="flex flex-wrap gap-2 p-5">{data.stock.alerts.map((alert: any, index: number) => <Button key={`${alert.product_id}-${alert.warehouse_id}-${index}`} icon={Package} onClick={() => navigate(`/inventory/card/${alert.product_id}`)}>{nameOf(alert)}</Button>)}</Sheet>}
       {!data?.service && !data?.stock && <Sheet title={t('ابدأ العمل', 'Start work')} bodyClassName="p-5"><p className="muted">{t('اختر العملاء أو الفواتير والتحصيل من القائمة حسب صلاحياتك.', 'Open customers or invoices and payments from the menu for your role.')}</p></Sheet>}
     </>}
   </div>
@@ -85,22 +77,23 @@ function UnfinishedWork() {
   </Sheet>
 }
 
+/** Only what is waiting: a row with nothing to do is not shown. */
 function BusinessTasks() {
-  const t = useT()
   const allowed = useCan()
-  return <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-    {allowed(['sales.invoices', 'sales.reports']) && <BusinessTask path="/documents/sales_invoice" filter="draft" target="/docs/sales_invoice" label={t('فواتير بيع تحتاج إكمال', 'Sales drafts to finish')} />}
+  const t = useT()
+  return <div className="today-tasks">
     {allowed(['sales.invoices', 'sales.reports']) && <BusinessTask path="/documents/sales_invoice" filter="overdue" target="/docs/sales_invoice" label={t('فواتير تحتاج تحصيل', 'Overdue customer invoices')} />}
+    {allowed(['sales.invoices', 'sales.reports']) && <BusinessTask path="/documents/sales_invoice" filter="draft" target="/docs/sales_invoice" label={t('فواتير بيع تحتاج إكمال', 'Sales drafts to finish')} />}
     {allowed(['purchases.invoices', 'purchases.reports']) && <BusinessTask path="/documents/purchase_invoice" filter="draft" target="/docs/purchase_invoice" label={t('فواتير شراء تحتاج إكمال', 'Purchase drafts to finish')} />}
     {allowed(['vouchers.manage', 'treasury.view']) && <BusinessTask path="/vouchers" filter="draft" target="/finance/vouchers/receipt" label={t('تحصيلات تحتاج تأكيد', 'Collection drafts to confirm')} />}
   </div>
 }
 function BusinessTask({ path, filter, target, label }: { path: string; filter: string; target: string; label: string }) {
-  const t = useT()
   const params = { ...(path === '/vouchers' ? { type: 'receipt' } : {}), ...(filter === 'overdue' ? { payment_status: filter } : { status: filter }), per_page: 1 }
   const query = useApi<any>(path, params)
   if (query.error) return <ErrorBox error={query.error} onRetry={() => { void query.refetch() }} />
-  return <button className="work-count" onClick={() => navigate(`${target}?${filter === 'overdue' ? 'payment_status=overdue' : `status=draft&from=1900-01-01&to=${today()}`}`)}>
-    <span className="text-[13px] font-semibold">{label}</span><strong className="num text-[24px]">{query.isLoading ? '…' : query.data?.total ?? 0}</strong><small className="muted">{t('فتح القائمة', 'Open list')}</small>
+  if (!query.data?.total) return null
+  return <button className="next-action" onClick={() => navigate(`${target}?${filter === 'overdue' ? 'payment_status=overdue' : `status=draft&from=1900-01-01&to=${today()}`}`)}>
+    <span className="text-[13px] font-medium">{label}</span><span className="next-action-count num">{query.data.total}</span>
   </button>
 }

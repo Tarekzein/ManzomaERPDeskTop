@@ -8,11 +8,13 @@ import { qty, toNumber } from '@/lib/format'
 import { nameOf, useT } from '@/store/prefs'
 import { can, useCan } from '@/store/session'
 import { navigate } from '@/store/workspace'
+import { useAdvanced } from '@/store/simple'
 import { ImportDialog } from '@/features/settings/ImportDialog'
 
 export default function Products() {
   const t = useT()
   const allowed = useCan()
+  const advanced = useAdvanced()
   const [category, setCategory] = useViewState<number | null>('category', null)
   const [warehouse, setWarehouse] = useViewState<number | null>('warehouse', null)
   const [type, setType] = useViewState('type', '')
@@ -48,9 +50,9 @@ export default function Products() {
           { key: 'code', header: t('الكود', 'Code'), sortKey: 'code', width: 100, render: (r: any) => <span className="num">{r.code}</span> },
           { key: 'name', header: t('الصنف', 'Item'), sortKey: 'name', render: (r: any) => <span className="inline-flex items-center gap-2">{nameOf(r)}{r.type === 'service' && <Pill tone="brand">{t('خدمة', 'Service')}</Pill>}{r.uses_spare_parts && <Pill tone="brand">{t('قطع غيار تلقائية', 'Automatic parts')}</Pill>}{r.track_batches && <Pill tone="amber">{t('تشغيلات', 'Batches')}</Pill>}</span> },
           { key: 'category', header: t('المجموعة', 'Category'), width: 140, render: (r: any) => nameOf(r.category) },
-          { key: 'units', header: t('الوحدات', 'Units'), width: 160, render: (r: any) => <span className="muted text-[12px]">{r.units?.map((u: any) => `${nameOf(u.unit)}${toNumber(u.factor) !== 1 ? ` ×${qty(u.factor)}` : ''}`).join(' · ')}</span> },
+          ...(!advanced ? [] : [{ key: 'units', header: t('الوحدات', 'Units'), width: 160, render: (r: any) => <span className="muted text-[12px]">{r.units?.map((u: any) => `${nameOf(u.unit)}${toNumber(u.factor) !== 1 ? ` ×${qty(u.factor)}` : ''}`).join(' · ')}</span> }]),
           { key: 'sale_price', header: t('سعر البيع', 'Sale price'), align: 'end', sortKey: 'sale_price', width: 110, render: (r: any) => <Money value={r.sale_price} /> },
-          ...(showCost ? [{ key: 'avg_cost', header: t('متوسط التكلفة', 'Avg. cost'), align: 'end' as const, width: 110, render: (r: any) => <Money value={r.avg_cost} /> }] : []),
+          ...(showCost && advanced ? [{ key: 'avg_cost', header: t('متوسط التكلفة', 'Avg. cost'), align: 'end' as const, width: 110, render: (r: any) => <Money value={r.avg_cost} /> }] : []),
           { key: 'on_hand', header: t('الرصيد', 'On hand'), align: 'end', sortKey: 'on_hand', width: 100, render: (r: any) => (r.type === 'service' ? <span className="muted">—</span> : <span className={`num ${toNumber(r.reorder_level) > 0 && toNumber(r.on_hand) <= toNumber(r.reorder_level) ? 'neg font-semibold' : ''}`}>{qty(r.on_hand)}</span>) },
         ]}
       />

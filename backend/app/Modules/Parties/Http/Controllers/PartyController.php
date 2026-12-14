@@ -42,6 +42,11 @@ class PartyController extends ApiController
             $query->where('is_customer', true);
         } elseif ($role === 'supplier') {
             $query->where('is_supplier', true);
+        } else {
+            // "Any party" still means the kinds this user may see.
+            $query->where(fn ($q) => $q
+                ->when($this->can('customers.view'), fn ($q) => $q->orWhere('is_customer', true))
+                ->when($this->can('suppliers.view'), fn ($q) => $q->orWhere('is_supplier', true)));
         }
         if ($request->filled('active')) {
             $query->where('is_active', $request->boolean('active'));

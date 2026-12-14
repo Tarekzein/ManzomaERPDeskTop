@@ -36,7 +36,7 @@ class VisitService
             $total = 0;
             foreach ($parts as $part) {
                 if ($part->billing !== 'billable') {
-                    abort_unless(auth()->user()?->can('service.free'), 403, 'Free or warranty work needs approval.');
+                    abort_unless($part->approved_by || auth()->user()?->can('service.free'), 403, 'Free or warranty work needs approval.');
                 }
                 $moves = $this->stock->issue($products[$part->product_id], $visit->warehouse_id, (float) $part->base_quantity, $part->batch_id ?: null,
                     ['date' => $date, 'source_type' => 'service_visit', 'source_id' => $visit->id, 'source_line_id' => $part->id, 'reference' => 'VISIT-'.$visit->id, 'party_id' => $visit->request->party_id, 'serial_numbers' => $part->serial_numbers ?? []]);

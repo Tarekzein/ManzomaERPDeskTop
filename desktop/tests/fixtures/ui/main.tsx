@@ -13,6 +13,7 @@ import { DynamicForm } from '@/features/forms/DynamicForm'
 import { PostDialog } from '@/features/trading/PostDialog'
 import { buildHtml } from '@/features/print/printService'
 import { usePrefs, useT } from '@/store/prefs'
+import { useSimple } from '@/store/simple'
 import { useSession } from '@/store/session'
 import ServiceWorkspace from '@/features/service/ServiceWorkspace'
 import { TabContext } from '@/workspace/TabContext'
@@ -71,6 +72,7 @@ function Review() {
   const [filter, setFilter] = useState<number | string | null>(1)
   const [values, setValues] = useState<Record<string, unknown>>({ city: 'القاهرة', street: 'شارع النصر', floor: 'الثالث', apartment: '12' })
   ;(window as any).uiReview = {
+    advanced: (value: boolean) => useSimple.getState().setAdvanced(value),
     license: (valid: boolean) => { licenseValid = valid; window.dispatchEvent(new Event('erp:license-changed')) },
     workspaceMounts: () => workspaceMounts,
     show: setView, busy: setBusy, nested: setNested, rerender: () => setTick((value) => value + 1),

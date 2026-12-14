@@ -14,7 +14,7 @@ export function SetupWizard({ onClose, onCreated, mode = 'local' }: { mode?: 'lo
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [form, setForm] = useState<CreateLocalCompanyInput>({
-    name: '', currency: 'EGP', vatRate: 14, taxNumber: '', adminName: '', adminUsername: 'admin', adminPassword: '', locale, demo: false,
+    name: '', currency: 'EGP', vatRate: 14, taxNumber: '', adminName: '', adminUsername: 'admin', adminPassword: '', locale, demo: import.meta.env.DEV && mode === 'local',
   })
   const [confirm, setConfirm] = useState('')
   useClearOnHide(() => { setForm((f) => ({ ...f, adminPassword: '' })); setConfirm('') })
@@ -119,6 +119,12 @@ export function SetupWizard({ onClose, onCreated, mode = 'local' }: { mode?: 'lo
             <dt>{t('مدير النظام', 'Administrator')}</dt><dd>{form.adminName} · <span className="num" dir="ltr">{form.adminUsername}</span></dd>
             <dt>{t('مكان الشركة', 'Where the company lives')}</dt><dd>{mode === 'server' ? t('أونلاين على خادم الترخيص (يحتاج الإنترنت)', 'Online on your license server (needs internet)') : t('على هذا الكمبيوتر (الكمبيوتر الرئيسي)', 'On this computer (main computer)')}</dd>
           </dl>
+          {import.meta.env.DEV && mode === 'local' && (
+            <label className="flex items-center gap-2 text-[13px]">
+              <input type="checkbox" checked={form.demo} onChange={(e) => set({ demo: e.target.checked })} />
+              {t('تحميل بيانات تجريبية بالعربية (للتطوير فقط)', 'Load Arabic sample data (development only)')}
+            </label>
+          )}
         </div>
       )}</fieldset>
     </Modal>

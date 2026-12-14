@@ -9,13 +9,14 @@ import { nameOf, tr, usePrefs, useT } from '@/store/prefs'
 import { commands, isDesktop, platform } from '@/lib/platform'
 import { api } from '@/lib/api'
 import { queryClient, useApi } from '@/lib/query'
-import { date, today } from '@/lib/format'
+import { date } from '@/lib/format'
 import { Button, ErrorBox, MenuButton, Spinner } from '@/components/ui'
 import { DateRange } from '@/components/DateRange'
 import { ReportPeriodContext, hasReportPeriod, initializeReportRange, useReportRange } from './useReportRange'
 import { Modal } from '@/components/Dialogs'
 import { matchRoute, QUICK_ACTIONS } from './routes'
-import { AREAS, allowedView, areaForPath, isRecordPath, type AreaView } from './areas'
+import { AREAS, allowedView, areaForPath, isRecordPath, visibleViews, type AreaView } from './areas'
+import { useAdvanced } from '@/store/simple'
 import { TabContext } from './TabContext'
 import { ErrorBoundary } from './ErrorBoundary'
 import { LockScreen } from './LockScreen'
@@ -36,10 +37,11 @@ export function Shell() {
   const current = tabs.find(tab => tab.id === active)
   const areaKey = current?.area ?? areaForPath(current?.path ?? '/dashboard')
   const area = AREAS.find(a => a.key === areaKey)!
-  const views = area.views.filter(view => allowedView(view, allowed))
   const parent = tabs.find(tab => tab.id === current?.parentId)
   const split = Boolean(parent && !isRecordPath(parent.path) && /^\/(parties\/view|crm\/leads\/\d|finance\/cheques\/\d|inventory\/card)/.test(current?.path ?? ''))
   const rootPath = current?.path.split('?')[0] ?? '/dashboard'
+  const advanced = useAdvanced()
+  const views = visibleViews(area, allowed, advanced, rootPath)
   const selected = [...views].sort((a, b) => b.path.length - a.path.length).find(view => rootPath === view.path || rootPath.startsWith(view.path + '/'))?.path ?? ''
   const leave = (fn: () => void) => useWorkspace.getState().requestLeave(fn)
   useEffect(() => commands.on(command => {
@@ -78,10 +80,9 @@ export function Shell() {
     <nav className="sidebar connected-sidebar" inert={phase === 'locked' || undefined} aria-label={t('مساحات العمل', 'Workspaces')}>
       <div className="sidebar-brand"><strong>{nameOf(useSession.getState().info?.company) || 'ManzomaERP'}</strong><Button variant="ghost" icon={collapsed ? PanelLeftOpen : PanelLeftClose} onClick={toggle} aria-label={t('تغيير حجم القائمة', 'Toggle navigation')} /></div>
       <div className="area-links">{AREAS.filter(a => a.views.some(v => allowedView(v, allowed))).map(a => <button key={a.key} className={clsx('area-link', areaKey === a.key && 'active')}
-        aria-current={areaKey === a.key ? 'page' : undefined} aria-label={t(a.ar, a.en)} title={t(a.ar, a.en)} onClick={() => {
-          const fallback = a.views.find(v => allowedView(v, allowed))!
-          showArea(a.key, fallback.path)
-        }}><a.icon size={20} /><span><strong>{t(a.ar, a.en)}</strong><small>{t(a.hintAr, a.hintEn)}</small></span>
+        aria-current={areaKey === a.key ? 'page' : undefined} aria-label={t(a.ar, a.en)} title={t(a.hintAr, a.hintEn)} onClick={() => {
+          showArea(a.key, visibleViews(a, allowed, advanced)[0].path)
+        }}><a.icon size={20} /><span><strong>{t(a.ar, a.en)}</strong></span>
         {tabs.some(tab => (tab.area ?? areaForPath(tab.path)) === a.key && (tab.dirty || tab.savedDraft)) && <span className="draft-dot" aria-label={t('يوجد عمل غير مكتمل', 'Unfinished work')} />}
       </button>)}</div>
     </nav>
@@ -89,9 +90,10 @@ export function Shell() {
       <Topbar onSearch={() => setPaletteOpen(true)} />
       <header className="area-toolbar">
         <div className="area-heading"><area.icon size={20} /><h1>{t(area.ar, area.en)}</h1>{current?.parentId && <Button variant="ghost" icon={ArrowLeft} className="workspace-back" onClick={() => close(current.id)}>{t('رجوع', 'Back')}</Button>}</div>
-        {views.length > 1 && <AreaTabs views={views} selected={selected} onSelect={path => showView(areaKey, path)} />}
+        {/* Settings lists its sections itself. */}
+        {views.length > 1 && !rootPath.startsWith('/settings/') && <AreaTabs views={views} selected={selected} onSelect={path => showView(areaKey, path)} />}
       </header>
-      {current?.parentId && <nav className="workspace-breadcrumb" aria-label={t('مسار العمل', 'Breadcrumb')}><span>{t(area.ar, area.en)}</span><span> / </span><button onClick={() => parent && useWorkspace.getState().activate(parent.id)}>{parent?.title || (parent && matchRoute(parent.path)?.route.title(matchRoute(parent.path)!.params)) || t('القائمة', 'List')}</button><span> / </span><strong>{current.title || (current && matchRoute(current.path)?.route.title(matchRoute(current.path)!.params))}</strong></nav>}
+      {advanced && current?.parentId && <nav className="workspace-breadcrumb" aria-label={t('مسار العمل', 'Breadcrumb')}><span>{t(area.ar, area.en)}</span><span> / </span><button onClick={() => parent && useWorkspace.getState().activate(parent.id)}>{parent?.title || (parent && matchRoute(parent.path)?.route.title(matchRoute(parent.path)!.params)) || t('القائمة', 'List')}</button><span> / </span><strong>{current.title || (current && matchRoute(current.path)?.route.title(matchRoute(current.path)!.params))}</strong></nav>}
       {areaKey === 'reports' && hasReportPeriod(rootPath) && <div className="report-period-bar"><DateRange value={reportRange} onChange={setReportRange} workspaceToolbar /></div>}
       <SetupGuideBanner />
       <main className={clsx('area-content', split && 'with-detail-pane')}>
@@ -184,11 +186,6 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
             {agenda > 0 && <span className="num absolute -top-0.5 -end-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: 'var(--red)' }}>{agenda}</span>}
           </Button>
         )}
-        <Button className="language-action" variant="ghost" icon={Languages} onClick={() => update({ locale: prefs?.locale === 'ar' ? 'en' : 'ar' })} aria-label={prefs?.locale === 'ar' ? 'English' : 'العربية'} lang={prefs?.locale === 'ar' ? 'en' : 'ar'} title={t('اللغة', 'Language')}>
-          <span className="text-[12px]">{prefs?.locale === 'ar' ? 'EN' : 'ع'}</span>
-        </Button>
-        {/* Named for what a click does, not for the current state. */}
-        <Button className="theme-action" variant="ghost" icon={prefs?.theme === 'dark' ? Sun : Moon} onClick={() => update({ theme: prefs?.theme === 'dark' ? 'light' : 'dark' })} aria-label={prefs?.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode')} title={prefs?.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode')} />
         <MenuButton
           variant="ghost"
           aria-label={t('حسابي', 'My account')}
@@ -196,6 +193,7 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
           items={[
             { label: t('ملفي الشخصي', 'My profile'), icon: UserRound, onSelect: () => open('/settings/profile') },
             { label: prefs?.theme === 'dark' ? t('الوضع الفاتح', 'Light mode') : t('الوضع الداكن', 'Dark mode'), icon: prefs?.theme === 'dark' ? Sun : Moon, onSelect: () => { void update({ theme: prefs?.theme === 'dark' ? 'light' : 'dark' }) } },
+            { label: prefs?.locale === 'ar' ? 'English' : 'العربية', icon: Languages, onSelect: () => { void update({ locale: prefs?.locale === 'ar' ? 'en' : 'ar' }) } },
             { label: t('قفل الشاشة', 'Lock screen'), icon: Lock, hint: `${modKey}L`, onSelect: () => useSession.getState().lock() },
             { label: t('تبديل الشركة', 'Switch company'), icon: Building2, hint: isDesktop ? switchCompanyHint : undefined, onSelect: () => useWorkspace.getState().requestLeave(() => { void useSession.getState().close() }) },
             null,
@@ -210,10 +208,10 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
   )
 }
 
-/** Connection, branch and period lock: what the sidebar and top bar don't already say. */
+/** Connection and period lock: what the sidebar and top bar don't already say. */
 function StatusBar() {
   const t = useT()
-  const { profile, user, info, baseUrl } = useSession()
+  const { profile } = useSession()
   const [online, setOnline] = useState(true)
   const lockDate = setting<string | null>('accounting.lock_date', null)
   useEffect(() => {
@@ -226,12 +224,8 @@ function StatusBar() {
       <span title={online ? undefined : t('تعذر الاتصال بالخادم', 'Cannot reach the server')}>
         <span className={clsx('dot', online ? 'dot-ok' : 'dot-bad')} />
         {!online ? t('غير متصل', 'Offline') : profile?.mode === 'local' ? t('كمبيوتر رئيسي', 'Main computer') : profile?.mode === 'lan' ? t('شبكة محلية', 'Local network') : t('خادم أونلاين', 'Online server')}
-        {profile?.mode !== 'local' && <span className="num muted">{baseUrl?.replace(/^https?:\/\//, '')}</span>}
       </span>
-      {user?.branch && <span>{nameOf(user.branch)}</span>}
       {lockDate && <span title={t('لا يمكن التسجيل قبل هذا التاريخ', 'No posting on or before this date')}>{t('الفترة مقفلة حتى', 'Locked to')} <span className="num">{date(lockDate)}</span></span>}
-      <span className="num">{date(today())}</span>
-      <span className="ms-auto border-0">{isDesktop ? '' : t('وضع المتصفح', 'Browser mode')} v{info?.version}</span>
     </footer>
   )
 }

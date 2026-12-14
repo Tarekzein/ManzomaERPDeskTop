@@ -126,6 +126,9 @@ export const METHODS: Record<string, [string, string]> = {
   wallet: ['محفظة إلكترونية', 'Mobile wallet'],
 }
 
+/** Cheques need their own register, so they are offered with advanced tools on (or when already chosen). */
+export const paymentMethods = (advanced: boolean, current?: string) => Object.entries(METHODS).filter(([key]) => advanced || key !== 'cheque' || current === 'cheque')
+
 export const STOCK_DOCS = {
   adjustment: { ar: 'تسوية مخزنية', en: 'Stock adjustment', pluralAr: 'التسويات المخزنية', pluralEn: 'Stock adjustments' },
   transfer: { ar: 'تحويل مخزني', en: 'Stock transfer', pluralAr: 'التحويلات المخزنية', pluralEn: 'Stock transfers' },

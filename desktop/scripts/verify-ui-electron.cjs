@@ -106,7 +106,7 @@ app.whenReady().then(async () => {
     await js(`(()=>{const input=document.querySelector('[role=combobox]');input.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'Filter 45');input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
     await waitFor(`document.querySelectorAll('[role=option]').length===1`)
     await check('A changed search starts at page one and can find the final record', `document.querySelector('[role=option]').textContent==='Filter 45' && document.querySelector('.picker-results').textContent.includes('Showing 1 of 1')`)
-    await js(`window.uiReview.locale('ar'); window.uiReview.show('service')`)
+    await js(`window.uiReview.advanced(true); window.uiReview.locale('ar'); window.uiReview.show('service')`)
     await waitFor(`document.querySelectorAll('tbody tr').length===3`)
     await js(`(()=>{const input=document.querySelector('input[type=search]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'01012345672');input.dispatchEvent(new Event('input',{bubbles:true}))})()`)
     await waitFor(`document.querySelectorAll('tbody tr').length===1`)

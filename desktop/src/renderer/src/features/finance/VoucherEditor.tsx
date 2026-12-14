@@ -6,7 +6,8 @@ import { toast } from 'sonner'
 import { Ban, CheckCheck, ExternalLink, Printer, Save, Trash2, Wand2 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { invalidate, useApi } from '@/lib/query'
-import { METHODS, VOUCHER_KINDS } from '@/lib/docTypes'
+import { useAdvanced } from '@/store/simple'
+import { paymentMethods, VOUCHER_KINDS } from '@/lib/docTypes'
 import { date, money, round2, today, toNumber } from '@/lib/format'
 import { amountInArabic, amountInEnglish } from '@/lib/words'
 import { nameOf, tr, usePrefs, useT } from '@/store/prefs'
@@ -28,6 +29,7 @@ type Kind = keyof typeof VOUCHER_KINDS
  */
 export default function VoucherEditor() {
   const t = useT()
+  const advanced = useAdvanced()
   const tab = useTab()
   const locale = usePrefs((s) => s.locale)
   const id = tab.params.id
@@ -215,7 +217,7 @@ export default function VoucherEditor() {
               <Field label={t('من', 'From')}><LookupSelect kind="cash_accounts" value={form.cash_account_id} allowEmpty={false} onChange={(v) => set({ cash_account_id: v })} /></Field>
               <Field label={t('إلى', 'To')}><LookupSelect kind="cash_accounts" value={form.to_cash_account_id} filter={(c) => c.id !== form.cash_account_id} onChange={(v) => set({ to_cash_account_id: v })} /></Field>
             </> : <>
-              <Field label={t('طريقة الدفع', 'Method')}><Select value={form.method} disabled={!editable} onChange={(e) => set({ method: e.target.value })} options={Object.entries(METHODS).map(([value, [ar, en]]) => ({ value, label: tr(ar, en) }))} /></Field>
+              <Field label={t('طريقة الدفع', 'Method')}><Select value={form.method} disabled={!editable} onChange={(e) => set({ method: e.target.value })} options={paymentMethods(advanced, form.method).map(([value, [ar, en]]) => ({ value, label: tr(ar, en) }))} /></Field>
               {form.method !== 'cheque' && <Field label={form.method === 'cash' ? t('الخزينة', 'Cash box') : t('الحساب', 'Account')}><LookupSelect kind="cash_accounts" value={form.cash_account_id} allowEmpty={false} filter={(c) => (form.method === 'cash' ? c.type === 'cash' : true)} onChange={(v) => set({ cash_account_id: v })} /></Field>}
             </>}
 
@@ -234,7 +236,7 @@ export default function VoucherEditor() {
             )}
             {voucher?.cheque && !editable && <Kv label={t('الشيك', 'Cheque')}><span className="num">{voucher.cheque.number} · {voucher.cheque.bank_name} · {date(voucher.cheque.due_date)}</span></Kv>}
 
-            {kind !== 'transfer' && <Field label={t('مركز التكلفة', 'Cost centre')}><LookupSelect kind="cost_centers" value={form.cost_center_id} onChange={(v) => set({ cost_center_id: v })} /></Field>}
+            {kind !== 'transfer' && (advanced || form.cost_center_id) && <Field label={t('مركز التكلفة', 'Cost centre')}><LookupSelect kind="cost_centers" value={form.cost_center_id} onChange={(v) => set({ cost_center_id: v })} /></Field>}
           </Sheet>
         </div>
 

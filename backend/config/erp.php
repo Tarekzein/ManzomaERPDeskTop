@@ -9,7 +9,7 @@
 */
 
 return [
-    'version' => '1.0.0',
+    'version' => '1.1.0',
 
     // Server mode: one database per company, selected with the X-Company header.
     'multi_company' => (bool) env('ERP_MULTI_COMPANY', false),
@@ -125,7 +125,7 @@ return [
 
     'roles' => [
         'admin' => ['label' => 'مدير النظام', 'label_en' => 'Administrator', 'permissions' => ['*']],
-        'technician' => ['label' => 'فني', 'label_en' => 'Technician', 'permissions' => ['service.view', 'products.view']],
+        'technician' => ['label' => 'فني', 'label_en' => 'Technician', 'permissions' => ['service.view', 'service.complete', 'products.view']],
         'service_coordinator' => ['label' => 'منسق الصيانة', 'label_en' => 'Service coordinator', 'permissions' => ['service.*', 'customers.*', 'products.view', 'stock.view', 'crm.*', 'sales.invoices']],
         'accountant' => ['label' => 'محاسب', 'label_en' => 'Accountant', 'permissions' => [
             'customers.*', 'suppliers.*', 'finance.*', 'accounts.manage', 'journals.*', 'fiscal.manage', 'taxes.manage',

@@ -1,11 +1,12 @@
 import { useWorkspace } from '@/store/workspace'
+import { useAdvanced, useSimple } from '@/store/simple'
 import { CompanySettings } from './CompanySettings'
 import { MoveOnline } from './MoveOnline'
 import { CompanyWebsite } from './CompanyWebsite'
 import { useRecoverableDraft } from '@/features/forms/useRecoverableDraft'
 import { LanSharing } from './LanSharing'
 import { SetupGuideCard } from '@/features/onboarding/SetupGuideCard'
-import { useEffect, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { FileUp, KeyRound, Save, ScrollText } from 'lucide-react'
 import { api } from '@/lib/api'
@@ -22,7 +23,10 @@ import { Roles, Users } from './UsersRoles'
 import { AuditSection, BackupSection, FiscalSection, OpeningSection } from './SystemSections'
 import { ImportDialog, type ImportEntity } from './ImportDialog'
 
-interface Section { key: string; ar: string; en: string; permission?: string | string[]; group: 'company' | 'data' | 'people' | 'finance' | 'system' | 'me'; when?: () => boolean }
+const ServiceWorkspace = lazy(() => import('@/features/service/ServiceWorkspace'))
+const FormStudio = lazy(() => import('@/features/forms/FormStudio'))
+
+interface Section { key: string; ar: string; en: string; permission?: string | string[]; group: 'company' | 'data' | 'people' | 'finance' | 'system' | 'me'; when?: () => boolean; advanced?: boolean }
 
 const SECTIONS: Section[] = [
   { key: 'company', ar: 'بيانات الشركة', en: 'Company', group: 'company', permission: 'settings.manage' },
@@ -30,21 +34,23 @@ const SECTIONS: Section[] = [
   { key: 'online', ar: 'نقل الشركة أونلاين', en: 'Move company online', group: 'company', permission: 'settings.manage', when: () => platform.capabilities.companyConversion && ['local', 'lan'].includes(useSession.getState().profile?.mode ?? '') },
   { key: 'sales', ar: 'المبيعات والضرائب', en: 'Sales & tax', group: 'company', permission: 'settings.manage' },
   { key: 'maintenance', ar: 'الصيانة والتنبيهات', en: 'Maintenance & alerts', group: 'company', permission: 'settings.manage' },
-  { key: 'inventory', ar: 'المخزون', en: 'Inventory', group: 'company', permission: 'settings.manage' },
-  { key: 'numbering', ar: 'ترقيم المستندات', en: 'Numbering', group: 'company', permission: 'settings.manage' },
+  { key: 'profiles', ar: 'برامج الصيانة', en: 'Maintenance programs', group: 'company', permission: 'service.settings' },
+  { key: 'inventory', ar: 'المخزون', en: 'Inventory', group: 'company', permission: 'settings.manage', advanced: true },
+  { key: 'numbering', ar: 'ترقيم المستندات', en: 'Numbering', group: 'company', permission: 'settings.manage', advanced: true },
   { key: 'printing', ar: 'الطباعة', en: 'Printing', group: 'company', permission: 'settings.manage' },
-  { key: 'branches', ar: 'الفروع', en: 'Branches', group: 'data', permission: 'settings.manage' },
+  { key: 'branches', ar: 'الفروع', en: 'Branches', group: 'data', permission: 'settings.manage', advanced: true },
   { key: 'warehouses', ar: 'المخازن', en: 'Warehouses', group: 'data', permission: 'settings.manage' },
   { key: 'items', ar: 'بيانات الأصناف', en: 'Item setup', group: 'data', permission: ['products.manage', 'pricing.manage'] },
-  { key: 'taxes', ar: 'الضرائب ومراكز التكلفة', en: 'Taxes & cost centres', group: 'data', permission: ['taxes.manage', 'accounts.manage'] },
-  { key: 'crm', ar: 'إعدادات المتابعة', en: 'CRM setup', group: 'data', permission: ['crm.settings', 'customers.manage'] },
+  { key: 'taxes', ar: 'الضرائب ومراكز التكلفة', en: 'Taxes & cost centres', group: 'data', permission: ['taxes.manage', 'accounts.manage'], advanced: true },
+  { key: 'crm', ar: 'إعدادات المتابعة', en: 'CRM setup', group: 'data', permission: ['crm.settings', 'customers.manage'], advanced: true },
+  { key: 'forms', ar: 'تخصيص النماذج', en: 'Form customization', group: 'data', permission: 'forms.manage', advanced: true },
   { key: 'import', ar: 'استيراد البيانات', en: 'Import data', group: 'data', permission: ['products.manage', 'customers.manage', 'suppliers.manage'] },
   { key: 'users', ar: 'المستخدمون', en: 'Users', group: 'people', permission: 'users.manage' },
-  { key: 'roles', ar: 'الأدوار والصلاحيات', en: 'Roles & permissions', group: 'people', permission: 'users.manage' },
-  { key: 'fiscal', ar: 'السنوات المالية والإقفال', en: 'Fiscal years & lock', group: 'finance', permission: ['fiscal.manage', 'finance.reports'] },
-  { key: 'opening', ar: 'الأرصدة الافتتاحية', en: 'Opening balances', group: 'finance', permission: 'fiscal.manage' },
+  { key: 'roles', ar: 'الأدوار والصلاحيات', en: 'Roles & permissions', group: 'people', permission: 'users.manage', advanced: true },
+  { key: 'fiscal', ar: 'السنوات المالية والإقفال', en: 'Fiscal years & lock', group: 'finance', permission: ['fiscal.manage', 'finance.reports'], advanced: true },
+  { key: 'opening', ar: 'الأرصدة الافتتاحية', en: 'Opening balances', group: 'finance', permission: 'fiscal.manage', advanced: true },
   { key: 'backup', ar: 'النسخ الاحتياطي', en: 'Backups', group: 'system', permission: 'backup.manage' },
-  { key: 'audit', ar: 'سجل العمليات', en: 'Audit log', group: 'system', permission: 'audit.view' },
+  { key: 'audit', ar: 'سجل العمليات', en: 'Audit log', group: 'system', permission: 'audit.view', advanced: true },
   { key: 'desktop', ar: 'هذا الجهاز', en: 'This computer', group: 'me' },
   { key: 'profile', ar: 'حسابي', en: 'My account', group: 'me' },
   { key: 'about', ar: 'حول البرنامج', en: 'About', group: 'me' },
@@ -59,13 +65,16 @@ export default function SettingsPage() {
   const allowed = useCan()
   const tab = useTab()
   const visible = SECTIONS.filter((s) => (!s.permission || allowed(s.permission)) && (!s.when || s.when()))
+  const advanced = useAdvanced()
   const current = visible.find((s) => s.key === tab.params.section) ?? visible[0]
+  const listed = visible.filter((s) => advanced || !s.advanced || s.key === current?.key)
+  const fullScreen = current?.key === 'profiles' || current?.key === 'forms'
 
   return (
     <div className="settings-workspace">
       <nav className="overflow-auto py-4" style={{ borderInlineEnd: '1px solid var(--rule)', background: 'var(--sheet-2)' }} aria-label={t('أقسام الإعدادات', 'Settings sections')}>
         {(Object.keys(GROUPS) as Section['group'][]).map((g) => {
-          const items = visible.filter((s) => s.group === g)
+          const items = listed.filter((s) => s.group === g)
           if (!items.length) return null
           return (
             <div key={g} className="mb-3">
@@ -76,10 +85,11 @@ export default function SettingsPage() {
             </div>
           )
         })}
+        <div className="px-4 pt-2"><Check checked={advanced} onChange={useSimple.getState().setAdvanced} label={<span className="text-[12px]">{t('إظهار الأدوات المتقدمة', 'Show advanced tools')}</span>} /></div>
       </nav>
       <div className="min-w-0 overflow-auto pb-10">
-        <PageHeader title={current ? t(current.ar, current.en) : t('الإعدادات', 'Settings')} />
-        <div className="px-5">{current && <SectionBody section={current.key} />}</div>
+        {!fullScreen && <PageHeader title={current ? t(current.ar, current.en) : t('الإعدادات', 'Settings')} />}
+        <div className={fullScreen ? undefined : 'px-5'}>{current && <SectionBody section={current.key} />}</div>
       </div>
     </div>
   )
@@ -88,6 +98,8 @@ export default function SettingsPage() {
 function SectionBody({ section }: { section: string }) {
   switch (section) {
     case 'setup': return <div className="grid max-w-[880px] gap-4"><p className="muted m-0">{tr('راجع بيانات الشركة والمخازن والفريق والأصناف والعملاء. يمكنك استئناف الدليل في أي وقت دون تغيير البيانات المحفوظة.', 'Review your company, warehouses, team, products and customers. Resume the guide at any time without changing saved records.')}</p><SetupGuideCard showCompleted /></div>
+    case 'profiles': return <Suspense fallback={<Spinner />}><ServiceWorkspace /></Suspense>
+    case 'forms': return <Suspense fallback={<Spinner />}><FormStudio /></Suspense>
     case 'online': return <MoveOnline />
     case 'company': return <div className="grid gap-4"><CompanyWebsite /><CompanySettings section="company" /></div>
     case 'sales':

@@ -239,11 +239,13 @@ export default function ProductEditor() {
               <Field label={t('سعر البيع', 'Sale price')} hint={profitHint} error={err('sale_price')}><NumberInput value={form.sale_price} onChange={(v) => set({ sale_price: v })} /></Field>
               {showPurchase && <Field label={t('سعر الشراء', 'Purchase price')} hint={t('يتحدث تلقائياً مع كل فاتورة شراء', 'Updated by each purchase invoice')} error={err('purchase_price')}><NumberInput value={form.purchase_price} onChange={(v) => set({ purchase_price: v })} /></Field>}
               <Field label={t('الضريبة', 'Tax')} error={err('tax_rate_id')}><Select value={form.tax_rate_id ?? ''} onChange={(e) => set({ tax_rate_id: e.target.value ? Number(e.target.value) : null })} placeholder={t('بدون', 'None')} options={(lookups?.tax_rates ?? []).filter((r: any) => r.type === 'vat').map((r: any) => ({ value: r.id, label: nameOf(r) }))} /></Field>
-              <Field label={t('أقل سعر بيع', 'Minimum sale price')} hint={t('البيع بأقل منه يحتاج صلاحية', 'Selling below it needs a permission')} error={err('min_sale_price')}><NumberInput value={form.min_sale_price} onChange={(v) => set({ min_sale_price: v })} /></Field>
               <Field label={t('الباركود', 'Barcode')} error={err(`units.${baseIndex}.barcode`)}><Input value={base?.barcode ?? ''} onChange={(e) => updUnit(baseIndex, { barcode: e.target.value })} dir="ltr" /></Field>
             </div>
 
-            <MoreDetails label={t('وحدات وأسعار إضافية', 'More units and prices')} initialOpen={extra.length > 0}>
+            <MoreDetails label={t('وحدات وأسعار إضافية', 'More units and prices')} initialOpen={extra.length > 0} className="mt-4">
+            <div className="grid grid-cols-3 gap-x-3 gap-y-4 pb-4">
+              <Field label={t('أقل سعر بيع', 'Minimum sale price')} hint={t('البيع بأقل منه يحتاج صلاحية', 'Selling below it needs a permission')} error={err('min_sale_price')}><NumberInput value={form.min_sale_price} onChange={(v) => set({ min_sale_price: v })} /></Field>
+            </div>
             {(stock || extra.length > 0) && <div className="form-sub">
               <h4>{t('وحدات أكبر', 'Larger units')}</h4>
               {manage && <Button size="sm" variant="ghost" icon={Plus} onClick={addUnit}>{t('إضافة وحدة', 'Add unit')}</Button>}
@@ -350,7 +352,11 @@ export default function ProductEditor() {
           {id && stock && can('stock.adjust') && <div className="flex flex-wrap items-center gap-3"><span className="muted text-[12px]">{t('لتعديل الكمية بعد الإنشاء استخدم مستند مخزون.', 'To change quantities after creation, use a stock document.')}</span><Button onClick={() => navigate('/inventory/docs/adjustment/new')}>{t('تعديل المخزون', 'Adjust stock')}</Button></div>}
 
           {stock && (
-            <FormSection title={t('المخزون', 'Stock')} description={t('كيف يُتابَع الصنف في المخازن، ومتى ننبهك لإعادة الطلب.', 'How the item is tracked, and when to remind you to reorder.')}>
+            <FormSection title={t('المخزون', 'Stock')} description={t('متى ننبهك لإعادة الشراء.', 'When to remind you to buy more.')}>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <Field label={t('نبّهني عند وصول الكمية إلى', 'Alert me when stock reaches')} hint={t('اترك 0 لإيقاف التنبيه', 'Leave 0 for no alert')} error={err('reorder_level')}><NumberInput value={form.reorder_level} onChange={(v) => set({ reorder_level: v })} /></Field>
+              </div>
+              <MoreDetails label={t('التتبع وحدود كل مخزن', 'Tracking and per-warehouse levels')} initialOpen={tracking !== 'none'} className="mt-4">
               <div className="grid grid-cols-2 gap-3">
                 <Field group label={t('التتبع', 'Tracking')} hint={tracking === 'batches' ? t('تُسجَّل التشغيلة وتاريخ الصلاحية مع كل استلام', 'A batch and expiry date are recorded with each receipt') : tracking === 'serials' ? t('لكل قطعة رقم مسلسل خاص بها', 'Each piece has its own serial number') : t('كمية فقط، بدون تشغيلات أو أرقام مسلسلة', 'Quantity only, no batches or serial numbers')}>
                   <Segmented block value={tracking} onChange={(v) => set({ track_batches: v === 'batches', track_serials: v === 'serials' })} options={[{ value: 'none', label: t('بدون', 'None') }, { value: 'batches', label: t('تشغيلات وصلاحية', 'Batches & expiry') }, { value: 'serials', label: t('أرقام مسلسلة', 'Serial numbers') }]} />
@@ -394,6 +400,7 @@ export default function ProductEditor() {
                 </table>
               </div>
               <p className="muted mt-2 mb-0 text-[12px]">{t('ننبهك عندما يصل الرصيد إلى حد الطلب، وكمية الطلب هي الكمية المقترحة للشراء. اترك 0 لإيقاف التنبيه.', 'You are alerted when the balance reaches the reorder level; the reorder quantity is the suggested purchase. Leave 0 for no alert.')}</p>
+              </MoreDetails>
             </FormSection>
           )}
 

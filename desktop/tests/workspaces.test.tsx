@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { AREAS, allowedView, areaForPath, listForPath, normalizePath } from '../src/renderer/src/workspace/areas'
+import { AREAS, allowedView, areaForPath, listForPath, normalizePath, visibleViews } from '../src/renderer/src/workspace/areas'
 import { ROUTES, matchRoute } from '../src/renderer/src/workspace/routes'
 import { completeRelated, openRelated, useWorkspace } from '../src/renderer/src/store/workspace'
+import { paymentMethods } from '../src/renderer/src/lib/docTypes'
 import { registerDraft } from '../src/renderer/src/workspace/draftRegistry'
 
 let storage: Map<string, string>
@@ -168,5 +169,40 @@ describe('Route and permission coverage', () => {
     const service = AREAS.find(area => area.key === 'service')!
     expect(service.views.some(view => view.path === '/service/profiles')).toBe(false)
     expect(AREAS.find(area => area.key === 'money')!.views.filter(view => allowedView(view, allowed))).toEqual([])
+  })
+})
+
+describe('Simple navigation', () => {
+  const all = () => true
+  const paths = (key: string, advanced = false, allowed: (p: string | string[]) => boolean = all, current = '') => visibleViews(AREAS.find(area => area.key === key)!, allowed, advanced, current).map(view => view.path)
+  it('offers only daily pages by default and every page with advanced tools on', () => {
+    expect(paths('customers')).toEqual(['/parties/customers'])
+    expect(paths('sales')).toEqual(['/docs/sales_invoice', '/docs/sales_return'])
+    expect(paths('service')).toEqual(['/service/due', '/service/requests', '/service/visits', '/service/units'])
+    expect(paths('money')).toEqual(['/finance/treasury', '/finance/vouchers/receipt', '/finance/vouchers/payment', '/finance/vouchers/expense'])
+    expect(AREAS.flatMap(area => paths(area.key)).length).toBeLessThan(AREAS.flatMap(area => area.views).length * 0.6)
+    for (const area of AREAS) expect(paths(area.key, true)).toEqual(area.views.map(view => view.path))
+  })
+  it('keeps the open advanced page listed and never leaves a role without pages', () => {
+    expect(paths('money', false, all, '/finance/cheques/7')).toContain('/finance/cheques')
+    expect(paths('money')).not.toContain('/finance/cheques')
+    const accountant = (p: string | string[]) => (Array.isArray(p) ? p : [p]).includes('journals.manage')
+    expect(paths('money', false, accountant)).toEqual(['/finance/journals'])
+  })
+  it('offers supplier payments only to people who can see suppliers, without blocking the page itself', () => {
+    const cashier = (p: string | string[]) => (Array.isArray(p) ? p : [p]).some(value => ['vouchers.manage', 'treasury.view', 'customers.view'].includes(value))
+    expect(paths('money', false, cashier)).not.toContain('/finance/vouchers/payment')
+    expect(paths('money', false, cashier, '/finance/vouchers/payment/new')).not.toContain('/finance/vouchers/payment')
+    expect(allowedView(AREAS.find(area => area.key === 'money')!.views.find(view => view.path === '/finance/vouchers/payment')!, cashier)).toBe(true)
+    expect(paths('money')).toContain('/finance/vouchers/payment')
+  })
+  it('never offers a page the role may not open', () => {
+    expect(paths('money', true, () => false)).toEqual([])
+  })
+  it('offers cheques as a payment method only with advanced tools or when already chosen', () => {
+    const methods = (advanced: boolean, current?: string) => paymentMethods(advanced, current).map(([key]) => key)
+    expect(methods(false)).not.toContain('cheque')
+    expect(methods(true)).toContain('cheque')
+    expect(methods(false, 'cheque')).toContain('cheque')
   })
 })

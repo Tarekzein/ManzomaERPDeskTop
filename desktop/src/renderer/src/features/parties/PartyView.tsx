@@ -1,6 +1,6 @@
 import { useViewState } from '@/workspace/useViewState'
 import { useState } from 'react'
-import { CalendarPlus, FilePlus2, HandCoins, Pencil, Phone, Plus, Printer, Wallet } from 'lucide-react'
+import { CalendarPlus, FilePlus2, HandCoins, Pencil, Phone, Plus, Printer, Scale, Wallet } from 'lucide-react'
 import { useApi } from '@/lib/query'
 import { date, startOfYear, today } from '@/lib/format'
 import { docLabel } from '@/lib/docTypes'
@@ -18,6 +18,7 @@ import { StatementPrint } from '@/features/print/templates'
 import { ActivityForm } from '@/features/crm/ActivityForm'
 import { newRequestPath, serviceLabel, unitPath, visitPath } from '@/features/service/workflow'
 import { PartyForm } from './PartyForm'
+import { OpeningBalance } from './OpeningBalance'
 
 /** The customer file is the entry point for filters, visits and money owed. */
 export default function PartyView() {
@@ -28,6 +29,7 @@ export default function PartyView() {
   const [range, setRange] = useViewState('range', { from: startOfYear(), to: today() })
   const [edit, setEdit] = useState(false)
   const [activity, setActivity] = useState(false)
+  const [opening, setOpening] = useState(false)
   const party = useApi<any>(`/parties/${params.id}`)
   const p = party.data?.data
   const isCustomer = Boolean(p?.is_customer && !(area === 'purchasing' && p?.is_supplier))
@@ -103,10 +105,11 @@ export default function PartyView() {
       ]} /></Sheet>}
     </>}
     {current === 'statement' && <>
-      <div className="flex flex-wrap gap-2"><DateRange value={range} onChange={setRange} /><Button icon={Printer} disabled={!statement.data} onClick={() => void printElement(<StatementPrint data={statement.data} />, { paper: 'A4', title: p.code })}>{t('طباعة', 'Print')}</Button></div>
+      <div className="flex flex-wrap gap-2"><DateRange value={range} onChange={setRange} />{allowed(['fiscal.manage', 'journals.manage']) && <Button icon={Scale} onClick={() => setOpening(true)}>{t('رصيد افتتاحي', 'Opening balance')}</Button>}<Button icon={Printer} disabled={!statement.data} onClick={() => void printElement(<StatementPrint data={statement.data} />, { paper: 'A4', title: p.code })}>{t('طباعة', 'Print')}</Button></div>
       {statement.error ? <ErrorBox error={statement.error} /> : statement.isLoading ? <Spinner /> : statement.data && <StatementTable lines={statement.data.lines} opening={statement.data.opening_balance} closing={statement.data.closing_balance} />}
     </>}
     {edit && <PartyForm party={p} onClose={() => setEdit(false)} onSaved={() => void party.refetch()} />}
+    {opening && <OpeningBalance party={p} customer={isCustomer} onClose={() => setOpening(false)} onSaved={() => { void party.refetch(); void statement.refetch() }} />}
     {activity && <ActivityForm partyId={p.id} onClose={() => setActivity(false)} onSaved={() => void communications.refetch()} />}
   </div>
 }

@@ -19,6 +19,7 @@ use App\Modules\Finance\Models\CostCenter;
 use App\Modules\Finance\Models\TaxRate;
 use App\Modules\Finance\Services\ChequeService;
 use App\Modules\Finance\Services\FiscalService;
+use App\Modules\Finance\Services\JournalService;
 use App\Modules\Finance\Services\VoucherService;
 use App\Modules\Inventory\Models\Brand;
 use App\Modules\Inventory\Models\Category;
@@ -27,12 +28,27 @@ use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductUnit;
 use App\Modules\Inventory\Models\Unit;
 use App\Modules\Inventory\Models\Warehouse;
+use App\Modules\Inventory\Services\SparePartsService;
 use App\Modules\Inventory\Services\StockDocumentService;
 use App\Modules\Parties\Models\Party;
+use App\Modules\Service\Models\CustomerUnit;
+use App\Modules\Service\Models\FollowupContact;
+use App\Modules\Service\Models\MaintenanceFollowup;
+use App\Modules\Service\Models\MaintenanceProfile;
+use App\Modules\Service\Models\MessageTemplate;
+use App\Modules\Service\Models\PartyAddress;
+use App\Modules\Service\Models\ServiceRequest;
+use App\Modules\Service\Models\ServiceVisit;
+use App\Modules\Service\Services\CustomerUnitService;
+use App\Modules\Service\Services\MaintenanceService;
+use App\Modules\Service\Services\VisitService;
+use App\Modules\Trading\Models\TradeDocument;
 use App\Modules\Trading\Services\TradingPoster;
 use App\Modules\Trading\Services\TradingService;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Realistic sample company (a food & household goods distributor in Cairo)
@@ -69,6 +85,7 @@ class DemoDataService
 
             [$hq, $alex, $wh1, $wh2, $cash, $cash2, $bank] = $this->structure();
             $users = $this->users($hq, $alex, $wh1, $wh2, $cash, $cash2);
+            $vans = $this->vans($hq, $users);
             $this->catalogue();
             $this->parties($users['sales']);
 
@@ -91,6 +108,7 @@ class DemoDataService
                 'unit_cost' => $p['cost'],
                 'batch_no' => $p['product']->track_batches ? 'OB-'.$p['product']->code : null,
                 'expiry_date' => $p['product']->track_batches ? now()->addDays($p['expiry_days'])->toDateString() : null,
+                'serial_numbers' => $p['serials'] ?? [],
             ])->values()->all()]);
             $this->stockDocs->post($opening);
 
@@ -217,6 +235,9 @@ class DemoDataService
             $this->stockDocs->post($damage);
 
             $this->crmData($users, $day);
+            $this->serviceData($users, $vans, $wh1, $cash, $day);
+            $this->extras($users, $wh1, $wh2, $cash, $day);
+            app(SettingsService::class)->set('demo.seeded_at', now()->toDateTimeString());
         }));
     }
 
@@ -265,6 +286,10 @@ class DemoDataService
             'accountant' => $make('mona', 'منى سمير', 'accountant'),
             'storekeeper' => $make('mahmoud', 'محمود حسن', 'storekeeper'),
             'cashier' => $make('sara', 'سارة إبراهيم', 'cashier', ['max_discount_percent' => 5]),
+            'purchaser' => $make('sherif', 'شريف نبيل', 'purchaser'),
+            'coordinator' => $make('noha', 'نهى عادل', 'service_coordinator'),
+            'technician' => $make('tech', 'محمد علي', 'technician'),
+            'technician2' => $make('youssef', 'يوسف رمضان', 'technician'),
         ];
     }
 
@@ -275,11 +300,11 @@ class DemoDataService
         $vat = TaxRate::query()->where('type', 'vat')->where('is_default', true)->value('id');
         $exempt = TaxRate::query()->where('name', 'معفى')->orWhere('name_en', 'Exempt')->value('id');
         $cats = [];
-        foreach ([['FOOD', 'مواد غذائية', 'Food'], ['DAIRY', 'ألبان وأجبان', 'Dairy'], ['BEV', 'مشروبات', 'Beverages'], ['CLEAN', 'منظفات', 'Cleaning'], ['SRV', 'خدمات', 'Services']] as [$code, $name, $en]) {
+        foreach ([['FOOD', 'مواد غذائية', 'Food'], ['DAIRY', 'ألبان وأجبان', 'Dairy'], ['BEV', 'مشروبات', 'Beverages'], ['CLEAN', 'منظفات', 'Cleaning'], ['WTR', 'أجهزة فلاتر المياه', 'Water filters'], ['PRT', 'قطع غيار الفلاتر', 'Filter parts'], ['SRV', 'خدمات', 'Services']] as [$code, $name, $en]) {
             $cats[$code] = Category::query()->firstOrCreate(['code' => $code], ['name' => $name, 'name_en' => $en])->id;
         }
         $brands = [];
-        foreach (['الضحى', 'كريستال', 'جهينة', 'العروسة', 'أريال', 'داوني', 'كلوركس', 'بيتي'] as $b) {
+        foreach (['الضحى', 'كريستال', 'جهينة', 'العروسة', 'أريال', 'داوني', 'كلوركس', 'بيتي', 'أكوا بيور'] as $b) {
             $brands[$b] = Brand::query()->firstOrCreate(['name' => $b])->id;
         }
         $wholesale = PriceList::query()->where('name', 'جملة')->orWhere('name_en', 'Wholesale')->value('id');
@@ -299,15 +324,25 @@ class DemoDataService
             ['softener', 'منعم أقمشة 2 لتر', 'Fabric softener 2L', 'CLEAN', 'داوني', 'قطعة', ['كرتونة', 6], 175, 142, 128, 260, $vat, false, 0],
             ['bleach', 'كلور 1 لتر', 'Bleach 1L', 'CLEAN', 'كلوركس', 'قطعة', ['كرتونة', 12], 27, 22, 19.5, 300, $vat, false, 0],
             ['delivery', 'خدمة توصيل', 'Delivery service', 'SRV', null, 'خدمة', null, 250, 0, 0, 0, $vat, false, 0],
+            // Water filters line: sold, installed and maintained by the service team.
+            ['sediment', 'شمعة قطن 5 ميكرون', 'Sediment cartridge 5 micron', 'PRT', 'أكوا بيور', 'قطعة', ['كرتونة', 25], 60, 45, 28, 200, $vat, false, 0],
+            ['carbon', 'شمعة كربون', 'Carbon cartridge', 'PRT', 'أكوا بيور', 'قطعة', ['كرتونة', 25], 85, 65, 42, 150, $vat, false, 0],
+            ['membrane', 'ممبرين 75 جالون', 'RO membrane 75 GPD', 'PRT', 'أكوا بيور', 'قطعة', null, 420, 340, 260, 30, $vat, false, 0],
+            ['fittings', 'طقم وصلات وتثبيت', 'Fittings and mounting kit', 'PRT', null, 'قطعة', null, 40, 30, 15, 200, $vat, false, 0],
+            ['ro5', 'فلتر 5 مراحل منزلي', '5-stage home filter', 'WTR', 'أكوا بيور', 'قطعة', null, 3200, 2900, 2100, 30, $vat, false, 0],
+            ['ro7', 'فلتر 7 مراحل ديجيتال', '7-stage digital filter', 'WTR', 'أكوا بيور', 'قطعة', null, 5400, 4900, 3700, 10, $vat, false, 0],
+            ['install', 'خدمة تركيب فلتر', 'Filter installation', 'SRV', null, 'خدمة', null, 250, 0, 0, 0, $vat, false, 0],
+            ['visit', 'زيارة صيانة', 'Maintenance visit', 'SRV', null, 'خدمة', null, 150, 0, 0, 0, $vat, false, 0],
         ];
+        $services = ['delivery', 'install', 'visit'];
         foreach ($items as $i => [$key, $name, $en, $cat, $brand, $base, $box, $sale, $min, $cost, $opening, $tax, $batches, $expiry]) {
             $product = Product::query()->create([
                 'code' => $this->numbers->code('product'),
-                'name' => $name, 'name_en' => $en, 'type' => $key === 'delivery' ? 'service' : 'stock',
+                'name' => $name, 'name_en' => $en, 'type' => in_array($key, $services, true) ? 'service' : 'stock',
                 'category_id' => $cats[$cat], 'brand_id' => $brand ? $brands[$brand] : null, 'base_unit_id' => $unit($base),
                 'tax_rate_id' => $tax, 'sale_price' => $sale, 'min_sale_price' => $min, 'purchase_price' => $cost,
                 'reorder_level' => $opening > 0 ? round($opening * 0.25) : 0, 'reorder_qty' => $opening > 0 ? round($opening * 0.75) : 0,
-                'track_batches' => $batches,
+                'track_batches' => $batches, 'track_serials' => $key === 'ro7',
             ]);
             ProductUnit::query()->create(['product_id' => $product->id, 'unit_id' => $unit($base), 'factor' => 1, 'barcode' => '62210000'.str_pad((string) ($i + 1), 5, '0', STR_PAD_LEFT), 'is_default_sale' => true, 'is_default_purchase' => ! $box]);
             if ($box) {
@@ -315,8 +350,11 @@ class DemoDataService
                     'sale_price' => round($sale * $box[1] * 0.97, 2), 'is_default_purchase' => true]);
                 DB::table('price_list_items')->insert(['price_list_id' => $wholesale, 'product_id' => $product->id, 'product_unit_id' => $carton->id, 'price' => round($sale * $box[1] * 0.93, 2), 'created_at' => now(), 'updated_at' => now()]);
             }
-            $this->products[$key] = ['product' => $product, 'cost' => $cost, 'opening' => $opening, 'expiry_days' => $expiry ?: 0];
+            $this->products[$key] = ['product' => $product, 'cost' => $cost, 'opening' => $opening, 'expiry_days' => $expiry ?: 0]
+                + ($product->track_serials ? ['serials' => array_map(fn ($n) => 'RO7-'.(1000 + $n), range(1, $opening))] : []);
         }
+        // Each home filter sold also consumes one fittings kit.
+        app(SparePartsService::class)->configure($this->products['ro5']['product'], ['uses_spare_parts' => true, 'spare_parts' => [['product_id' => $this->products['fittings']['product']->id, 'quantity_per_unit' => 1]]]);
     }
 
     private function parties(User $salesperson): void
@@ -334,12 +372,33 @@ class DemoDataService
             'hayat' => $make(['is_customer' => true, 'name' => 'شركة الحياة للمطاعم', 'name_en' => 'El Hayat Restaurants Co.', 'phone' => '0233456789', 'city' => 'القاهرة', 'payment_terms_days' => 45, 'credit_limit' => 150000, 'salesperson_id' => $salesperson->id, 'subject_to_wht' => true, 'wht_rate' => 1, 'tax_number' => '405-221-907']),
             'fathalla' => $make(['is_customer' => true, 'name' => 'أسواق فتح الله', 'name_en' => 'Fathalla Markets', 'phone' => '034250000', 'city' => 'الإسكندرية', 'payment_terms_days' => 30, 'credit_limit' => 200000, 'salesperson_id' => $salesperson->id, 'price_list_id' => $wholesale, 'subject_to_wht' => true, 'wht_rate' => 1, 'tax_number' => '200-118-553']),
             'saad' => $make(['is_customer' => true, 'kind' => 'individual', 'name' => 'محل سعد للبقالة', 'name_en' => 'Saad Grocery', 'mobile' => '01229876543', 'city' => 'القاهرة', 'credit_limit' => 10000]),
+            // Home customers of the water filters line.
+            'samir' => $make(['is_customer' => true, 'kind' => 'individual', 'name' => 'أحمد سمير عبد الله', 'name_en' => 'Ahmed Samir Abdallah', 'mobile' => '01001234561', 'city' => 'القاهرة', 'address' => 'شارع مكرم عبيد، مدينة نصر', 'notes' => 'يفضّل المواعيد بعد العصر']),
+            'monak' => $make(['is_customer' => true, 'kind' => 'individual', 'name' => 'منى خالد حسن', 'name_en' => 'Mona Khaled Hassan', 'mobile' => '01112345672', 'city' => 'الجيزة', 'address' => 'شارع فيصل، الجيزة']),
+            'omar' => $make(['is_customer' => true, 'kind' => 'individual', 'name' => 'عمر محمود السيد', 'name_en' => 'Omar Mahmoud El Sayed', 'mobile' => '01223456783', 'city' => 'القاهرة', 'address' => 'المعادي، شارع 9']),
+            'saraa' => $make(['is_customer' => true, 'kind' => 'individual', 'name' => 'سارة عادل منصور', 'name_en' => 'Sara Adel Mansour', 'mobile' => '01098765434', 'city' => 'القاهرة', 'address' => 'التجمع الخامس']),
         ];
         $this->suppliers = [
             'nile' => $make(['is_supplier' => true, 'name' => 'شركة النيل للمواد الغذائية', 'name_en' => 'Nile Foods Co.', 'phone' => '0225789000', 'city' => 'القاهرة', 'payment_terms_days' => 30, 'tax_number' => '100-447-882']),
             'delta' => $make(['is_supplier' => true, 'name' => 'ألبان الدلتا', 'name_en' => 'Delta Dairy', 'phone' => '0402334455', 'city' => 'طنطا', 'payment_terms_days' => 14, 'tax_number' => '233-670-114']),
             'clean' => $make(['is_supplier' => true, 'name' => 'الشركة المصرية للمنظفات', 'name_en' => 'Egyptian Detergents Co.', 'phone' => '0238881200', 'city' => 'السادس من أكتوبر', 'payment_terms_days' => 30, 'subject_to_wht' => true, 'wht_rate' => 1]),
+            'aqua' => $make(['is_supplier' => true, 'name' => 'شركة أكوا للاستيراد', 'name_en' => 'Aqua Import Co.', 'phone' => '0225789011', 'city' => 'القاهرة', 'payment_terms_days' => 30, 'tax_number' => '100-447-990']),
         ];
+
+        foreach ([
+            ['nour', 'محمود عبد العزيز', 'مدير المشتريات', '01001239876', ['عميل مميز', 'جملة']],
+            ['hayat', 'شيرين فؤاد', 'مسؤولة المشتريات', '01005556677', ['عميل مميز', 'صيانة دورية']],
+            ['fathalla', 'حسام فتح الله', 'المدير التنفيذي', '01223334455', ['جملة']],
+            ['amal', null, null, null, ['متأخر في السداد']],
+        ] as [$key, $contact, $position, $phone, $tags]) {
+            $party = $this->customers[$key];
+            if ($contact) {
+                $party->contacts()->create(['name' => $contact, 'position' => $position, 'phone' => $phone]);
+            }
+            $party->syncTags($tags);
+        }
+        $this->suppliers['nile']->contacts()->create(['name' => 'رامي جرجس', 'position' => 'مندوب المبيعات', 'phone' => '01117776655']);
+        $this->suppliers['nile']->syncTags(['مورد رئيسي']);
     }
 
     private function crmData(array $users, callable $day): void
@@ -399,6 +458,212 @@ class DemoDataService
         ] as [$title, $lead, $party, $due, $priority]) {
             Task::query()->create(['title' => $title, 'lead_id' => $lead?->id, 'party_id' => $party?->id, 'due_at' => $due, 'remind_at' => $due->copy()->subMinutes(30),
                 'priority' => $priority, 'assigned_to' => $sales->id, 'created_by' => $sales->id]);
+        }
+    }
+
+    /** A van per technician: parts travel there before a visit uses them. */
+    private function vans(Branch $hq, array $users): array
+    {
+        $vans = [];
+        foreach ([['technician', 'VAN1', 'سيارة الفني محمد علي', 'Van - Mohamed Ali'], ['technician2', 'VAN2', 'سيارة الفني يوسف رمضان', 'Van - Youssef Ramadan']] as [$who, $code, $name, $en]) {
+            $vans[$who] = Warehouse::query()->firstOrCreate(['code' => $code], ['name' => $name, 'name_en' => $en, 'branch_id' => $hq->id, 'kind' => 'van', 'technician_id' => $users[$who]->id]);
+            $users[$who]->update(['default_warehouse_id' => $vans[$who]->id]);
+        }
+
+        return $vans;
+    }
+
+    /** Water filters after the sale: installation, scheduled maintenance, repairs and follow-ups. */
+    private function serviceData(array $users, array $vans, Warehouse $wh1, CashAccount $cash, callable $day): void
+    {
+        $p = fn (string $key) => $this->products[$key]['product'];
+        $today = MaintenanceService::today();
+        $date = fn (Carbon $d) => max($d->toDateString(), now()->startOfYear()->toDateString());
+        $at = fn (string $d, int $hour) => Carbon::parse($d.' '.$hour.':00', 'Africa/Cairo')->utc();
+        app(SettingsService::class)->set('maintenance.owner_id', $users['coordinator']->id);
+
+        // Load the technicians' vans.
+        foreach (['technician' => [['sediment', 20], ['carbon', 12], ['membrane', 2], ['fittings', 20]], 'technician2' => [['sediment', 10], ['carbon', 6], ['fittings', 10]]] as $who => $rows) {
+            $transfer = $this->stockDocs->post($this->stockDocs->save('transfer', ['date' => $day(56), 'warehouse_id' => $wh1->id, 'to_warehouse_id' => $vans[$who]->id, 'notes' => 'تحميل سيارة الفني بقطع الغيار',
+                'lines' => array_map(fn ($r) => ['product_id' => $p($r[0])->id, 'quantity' => $r[1]], $rows)]));
+            $this->stockDocs->receiveTransfer($transfer, $transfer->lines->mapWithKeys(fn ($l) => [$l->id => (float) $l->quantity])->all(), $day(56));
+        }
+
+        // Filters sold through the shop.
+        $sell = function (string $customer, int $offset, array $lines, float $paidShare) use ($wh1, $cash, $users, $day) {
+            $doc = $this->trading->save('sales_invoice', ['party_id' => $this->customers[$customer]->id, 'date' => $day($offset), 'warehouse_id' => $wh1->id, 'salesperson_id' => $users['sales']->id, 'lines' => $lines]);
+            $payment = $paidShare > 0 ? ['payment' => ['amount' => round((float) $doc->balance_due * $paidShare, 2), 'cash_account_id' => $cash->id, 'method' => 'cash']] : [];
+
+            return $this->poster->post($doc, $payment + ['override_credit' => true]);
+        };
+        $samirInvoice = $sell('samir', 30, [$this->line('ro7', 1, 'sale', ['serial_numbers' => ['RO7-1001']])], 1);
+        $omarInvoice = $sell('omar', 70, [$this->line('ro5', 1)], 0.5);
+        $sell('walkin', 60, [$this->line('sediment', 3), $this->line('carbon', 2)], 1);
+
+        // Maintenance programmes.
+        $profiles = [];
+        foreach (['ro5' => ['برنامج صيانة فلتر 5 مراحل', 24], 'ro7' => ['برنامج صيانة فلتر 7 مراحل ديجيتال', 30]] as $key => [$name, $membraneMonths]) {
+            $profiles[$key] = MaintenanceProfile::query()->create(['product_id' => $p($key)->id, 'name' => $name, 'version' => 1]);
+            foreach ([
+                ['stage_1', 'المرحلة الأولى - شمعة قطن', 'Stage 1 - sediment', 'sediment', 3],
+                ['stage_2', 'المرحلة الثانية - شمعة كربون', 'Stage 2 - carbon', 'carbon', 6],
+                ['membrane', 'الممبرين', 'Membrane', 'membrane', $membraneMonths],
+            ] as $i => [$stageKey, $ar, $en, $part, $months]) {
+                $profiles[$key]->stages()->create(['stage_key' => $stageKey, 'label_ar' => $ar, 'label_en' => $en, 'replacement_product_id' => $p($part)->id, 'interval_count' => $months, 'interval_unit' => 'months', 'sort_order' => $i]);
+            }
+        }
+
+        $address = fn (string $key, string $label, string $governorate, string $city, string $street, string $building, string $floor, string $apartment, string $landmark) => PartyAddress::query()->create([
+            'party_id' => $this->customers[$key]->id, 'label' => $label, 'governorate' => $governorate, 'city' => $city, 'street' => $street,
+            'building' => $building, 'floor' => $floor, 'apartment' => $apartment, 'landmark' => $landmark, 'is_default' => true]);
+        $addresses = [
+            'samir' => $address('samir', 'المنزل', 'القاهرة', 'مدينة نصر', 'شارع مكرم عبيد', '14', '3', '7', 'بجوار سيتي ستارز'),
+            'monak' => $address('monak', 'المنزل', 'الجيزة', 'الهرم', 'شارع فيصل - محطة الطوابق', '22', '5', '10', 'أعلى صيدلية الشفاء'),
+            'omar' => $address('omar', 'الشقة', 'القاهرة', 'المعادي', 'شارع 9', '41', '2', '4', 'أمام محطة مترو المعادي'),
+            'saraa' => $address('saraa', 'الفيلا', 'القاهرة', 'التجمع الخامس', 'الحي الأول - شارع 90', '8', '0', '-', 'خلف الجامعة الأمريكية'),
+            'hayat' => $address('hayat', 'فرع المطعم - الزمالك', 'القاهرة', 'الزمالك', 'شارع 26 يوليو', '5', '0', '-', 'بجوار نادي الجزيرة'),
+        ];
+
+        $units = app(CustomerUnitService::class);
+        $maintenance = app(MaintenanceService::class);
+        $unit = fn (string $customer, string $product, string $code, array $extra) => $units->create(['party_id' => $this->customers[$customer]->id, 'product_id' => $p($product)->id,
+            'profile_id' => $profiles[$product]->id, 'unit_code' => $code, 'address_id' => $addresses[$customer]->id] + $extra);
+        $warranty = fn (string $from, int $years) => ['warranty_starts_on' => $from, 'warranty_ends_on' => Carbon::parse($from)->addYears($years)->toDateString()];
+        $lineOf = fn (TradeDocument $doc, string $key) => $doc->lines()->where('product_id', $p($key)->id)->value('id');
+
+        $samirUnit = $unit('samir', 'ro7', 'WF-10001', ['serial_number' => 'RO7-1001', 'invoice_line_id' => $lineOf($samirInvoice, 'ro7'), 'purchased_on' => $day(30)] + $warranty($day(30), 2));
+        $omarUnit = $unit('omar', 'ro5', 'WF-10002', ['invoice_line_id' => $lineOf($omarInvoice, 'ro5'), 'purchased_on' => $day(70)] + $warranty($day(70), 1));
+        // Filters bought before the company started using the system.
+        $monaPurchased = now()->subMonthsNoOverflow(14)->toDateString();
+        $monaUnit = $unit('monak', 'ro5', 'WF-09001', ['purchased_on' => $monaPurchased, 'notes' => 'جهاز مسجل من قبل بدء استخدام البرنامج'] + $warranty($monaPurchased, 2));
+        $maintenance->install($monaUnit, now()->subMonthsNoOverflow(3)->addDays(3)->toDateString());
+        $saraUnit = $unit('saraa', 'ro5', 'WF-09002', ['purchased_on' => now()->subYears(2)->toDateString()]);
+        $maintenance->install($saraUnit, now()->subMonthsNoOverflow(6)->subDays(5)->toDateString());
+        $hayatUnit = $unit('hayat', 'ro5', 'WF-09003', ['purchased_on' => now()->subYear()->toDateString(), 'notes' => 'فلتر مطبخ المطعم']);
+        $maintenance->install($hayatUnit, now()->subMonthsNoOverflow(3)->subDays(12)->toDateString());
+
+        $request = fn (string $customer, ?CustomerUnit $unit, string $type, string $priority, string $description) => ServiceRequest::query()->create([
+            'party_id' => $this->customers[$customer]->id, 'unit_id' => $unit?->id, 'address_id' => $addresses[$customer]->id ?? null, 'type' => $type, 'priority' => $priority,
+            'description' => $description, 'created_by' => $users['coordinator']->id]);
+        $visit = function (ServiceRequest $request, string $who, Carbon $start, string $status, array $parts = [], ?string $report = null) use ($users, $vans, $p) {
+            $visit = ServiceVisit::query()->create(['request_id' => $request->id, 'technician_id' => $users[$who]->id, 'warehouse_id' => $vans[$who]->id, 'status' => $status,
+                'scheduled_start' => $start->format('Y-m-d H:i:s'), 'scheduled_end' => $start->copy()->addHour()->format('Y-m-d H:i:s'), 'report' => $report,
+                'entered_by' => $users['coordinator']->id] + ($status === 'in_progress' ? ['started_at' => now()] : []));
+            foreach ($parts as [$key, $quantity, $billing, $reason]) {
+                $product = $p($key);
+                $visit->parts()->create(['product_id' => $product->id, 'product_unit_id' => ProductUnit::query()->where('product_id', $product->id)->where('factor', 1)->value('id'),
+                    'quantity' => $quantity, 'base_quantity' => $quantity, 'unit_price' => $product->sale_price, 'billing' => $billing, 'free_reason' => $reason,
+                    'approved_by' => $billing === 'billable' ? null : $users['coordinator']->id]);
+            }
+
+            return $visit;
+        };
+        // The technician completes his own visits.
+        $complete = function (ServiceVisit $visit, string $on, bool $install = false) use ($users) {
+            $previous = auth()->user();
+            Auth::setUser($users[$visit->technician_id === $users['technician']->id ? 'technician' : 'technician2']);
+            try {
+                return app(VisitService::class)->complete($visit, 'demo-'.Str::uuid(), $on, $install);
+            } finally {
+                $previous ? Auth::setUser($previous) : Auth::forgetUser();
+            }
+        };
+
+        // Installation done and invoiced.
+        $installed = $visit($request('samir', $samirUnit, 'installation', 'normal', 'تركيب فلتر 7 مراحل بعد الشراء'), 'technician', $at($day(31), 11), 'scheduled',
+            [['fittings', 1, 'billable', null]], 'تم تركيب الفلتر واختبار ضغط المياه وشرح طريقة الاستخدام وتغيير الشمعات للعميل.');
+        $complete($installed, $day(31), true);
+        $bill = app(VisitService::class)->invoice($installed->refresh(), [['product_id' => $p('install')->id, 'quantity' => 1, 'unit_price' => 250]]);
+        $this->poster->post($bill, ['payment' => ['amount' => (float) $bill->balance_due, 'cash_account_id' => $cash->id, 'method' => 'cash'], 'override_credit' => true]);
+
+        // Maintenance done yesterday, not invoiced yet.
+        $yesterday = $date(now('Africa/Cairo')->subDay());
+        $saraVisit = $visit($request('saraa', $saraUnit, 'maintenance', 'normal', 'تغيير شمعات المرحلة الأولى والثانية'), 'technician', $at($yesterday, 10), 'scheduled',
+            [['sediment', 1, 'billable', null], ['carbon', 1, 'billable', null]], 'تم تغيير شمعتي القطن والكربون وغسيل الخزان واختبار جودة المياه (TDS 45).');
+        foreach ($saraUnit->schedules()->whereIn('stage_key', ['stage_1', 'stage_2'])->get() as $schedule) {
+            $saraVisit->stageActions()->create(['schedule_id' => $schedule->id, 'action' => 'replace', 'replaced_on' => $yesterday]);
+        }
+        $complete($saraVisit, $yesterday);
+
+        // Today: a repair under warranty in progress, a booked maintenance later; an installation tomorrow.
+        $visit($request('monak', $monaUnit, 'repair', 'high', 'تسريب مياه أسفل الفلتر'), 'technician', $at($today, 9), 'in_progress',
+            [['fittings', 1, 'warranty', 'عيب في وصلة الدخول - داخل فترة الضمان']]);
+        $visit($request('omar', $omarUnit, 'installation', 'normal', 'تركيب الفلتر الجديد في المطبخ'), 'technician2', $at(Carbon::parse($today)->addDay()->toDateString(), 11), 'scheduled');
+        $request('nour', null, 'complaint', 'high', 'ضعف تدفق المياه في مبرد الدور الثالث');
+
+        MessageTemplate::query()->where('locale', 'ar')->whereIn('key', ['due_reminder', 'overdue_reminder'])->update(['active' => false]);
+        foreach ([
+            'due_reminder' => 'مرحباً {{customer}}، حان موعد تغيير {{stage}} لجهازكم {{unit}} بتاريخ {{due_date}}. للحجز يرجى الرد على هذه الرسالة. {{company}}',
+            'overdue_reminder' => 'عميلنا العزيز {{customer}}، تأخر تغيير {{stage}} لجهازكم {{unit}} منذ {{due_date}}. نرجو التواصل معنا لحجز موعد الصيانة. {{company}}',
+        ] as $key => $body) {
+            MessageTemplate::query()->create(['key' => $key, 'locale' => 'ar', 'body' => $body, 'version' => (MessageTemplate::query()->where('key', $key)->where('locale', 'ar')->max('version') ?? 0) + 1]);
+        }
+
+        // Follow-ups for what falls due, then the coordinator's calls.
+        $maintenance->scan();
+        $followup = fn (CustomerUnit $unit) => MaintenanceFollowup::query()->whereHas('schedule', fn ($q) => $q->where('unit_id', $unit->id)->where('stage_key', 'stage_1'))->first();
+        $contact = function (?MaintenanceFollowup $followup, string $channel, string $outcome, string $notes, ?string $next = null) use ($users) {
+            if (! $followup) {
+                return;
+            }
+            $activity = Activity::query()->create(['type' => $channel, 'subject' => 'متابعة صيانة #'.$followup->id, 'body' => $notes, 'outcome' => $outcome,
+                'party_id' => $followup->schedule->unit->party_id, 'user_id' => $users['coordinator']->id, 'occurred_at' => now()->subHours(2)]);
+            FollowupContact::query()->create(['followup_id' => $followup->id, 'activity_id' => $activity->id, 'channel' => $channel, 'outcome' => $outcome, 'actor_id' => $users['coordinator']->id]);
+            $followup->update(['status' => $outcome === 'booked' ? 'booked' : 'contacted', 'next_contact_on' => $next]);
+        };
+        $contact($followup($hayatUnit), 'call', 'booked', 'تم الاتفاق مع شيرين على زيارة اليوم الساعة الواحدة ظهراً');
+        $visit($request('hayat', $hayatUnit, 'maintenance', 'normal', 'تغيير شمعة المرحلة الأولى (متأخرة)'), 'technician', $at($today, 13), 'scheduled', [['sediment', 1, 'billable', null]]);
+        $contact($followup($monaUnit), 'whatsapp', 'no_answer', 'تم إرسال تذكير على واتساب ولم يتم الرد', Carbon::parse($today)->addDay()->toDateString());
+    }
+
+    /** Documents waiting for someone, a return, a count and manual entries. */
+    private function extras(array $users, Warehouse $wh1, Warehouse $wh2, CashAccount $cash, callable $day): void
+    {
+        $today = $day(75);
+
+        // Purchasing: an order waiting for the goods, a return to a supplier, a draft order.
+        $po = $this->trading->save('purchase_order', ['party_id' => $this->suppliers['aqua']->id, 'date' => $day(72), 'warehouse_id' => $wh1->id, 'notes' => 'توريد شهري لقطع غيار الفلاتر',
+            'lines' => [$this->line('membrane', 20, 'purchase'), $this->line('sediment', 100, 'purchase'), $this->line('ro5', 10, 'purchase')]]);
+        $this->trading->transition($po, 'confirm');
+        $source = TradeDocument::query()->where('type', 'purchase_invoice')->where('reference', 'DD-4410')->firstOrFail()->load('lines');
+        $juice = $source->lines->firstWhere('product_id', $this->products['juice']['product']->id);
+        $this->poster->post($this->trading->convert($source, 'purchase_return', ['date' => $day(24), 'notes' => 'عبوات منتفخة - مرتجع للمورد', 'lines' => [[
+            'product_id' => $juice->product_id, 'quantity' => 12, 'source_line_id' => $juice->id,
+        ]]]));
+        $this->trading->save('purchase_order', ['party_id' => $this->suppliers['clean']->id, 'date' => $today, 'warehouse_id' => $wh1->id,
+            'lines' => [$this->line('detergent', 60, 'purchase'), $this->line('softener', 60, 'purchase'), $this->line('bleach', 120, 'purchase')]]);
+
+        // Sales drafts.
+        $this->trading->save('sales_quotation', ['party_id' => $this->customers['fathalla']->id, 'date' => $day(74), 'salesperson_id' => $users['sales']->id, 'notes' => 'عرض أسعار لتوريد شهر جديد',
+            'lines' => [$this->line('rice', 300), $this->line('sugar', 300), $this->line('oil', 120)]]);
+        $order = $this->trading->save('sales_order', ['party_id' => $this->customers['nour']->id, 'date' => $day(73), 'warehouse_id' => $wh1->id, 'salesperson_id' => $users['sales']->id, 'notes' => 'تسليم يوم الخميس',
+            'lines' => [$this->line('rice', 100), $this->line('tea', 40), $this->line('juice', 48)]]);
+        $this->trading->transition($order, 'confirm');
+        $this->trading->save('sales_invoice', ['party_id' => $this->customers['saad']->id, 'date' => $today, 'warehouse_id' => $wh1->id, 'lines' => [$this->line('tea', 10), $this->line('sugar', 20)]]);
+
+        // Stock: a count in progress in Alexandria.
+        $count = $this->stockDocs->save('count', ['date' => $today, 'warehouse_id' => $wh2->id, 'notes' => 'جرد نهاية الشهر - مخزن الإسكندرية', 'lines' => []]);
+        $this->stockDocs->startCount($count);
+
+        // Finance: a posted adjustment, one under review, and a receipt waiting to be posted.
+        $journal = app(JournalService::class);
+        $rent = Account::query()->where('code', '6102')->value('id');
+        $accrued = Account::query()->where('type', 'liability')->where('is_group', false)->whereNull('system_key')->where('allow_manual', true)->orderBy('code')->value('id');
+        if ($rent && $accrued) {
+            $journal->postDraft($journal->saveDraft(['date' => $day(70), 'description' => 'إيجار مستحق لمخزن الإسكندرية'], [['account' => $rent, 'debit' => 4500], ['account' => $accrued, 'credit' => 4500]]));
+            $journal->saveDraft(['date' => $today, 'description' => 'تسوية فروق جرد تحت المراجعة'], [['account' => $rent, 'debit' => 250], ['account' => $accrued, 'credit' => 250]]);
+        }
+        $this->vouchers->save(['type' => 'receipt', 'date' => $today, 'party_id' => $this->customers['saad']->id, 'amount' => 1500, 'cash_account_id' => $cash->id, 'method' => 'cash', 'description' => 'دفعة تحت الحساب - بانتظار المراجعة']);
+
+        // A few reminders for the other roles.
+        foreach ([
+            ['purchaser', 'طلب كمية جديدة من الممبرين قبل نفاد المخزون', now()->addDay()->setTime(11, 0), 'high'],
+            ['storekeeper', 'جرد سيارة الفني محمد علي', now()->setTime(16, 0), 'normal'],
+            ['coordinator', 'الاتصال بالعميلة منى خالد لتأكيد موعد الصيانة', now()->addDay()->setTime(10, 0), 'normal'],
+            ['accountant', 'مراجعة قيد تسوية فروق الجرد', now()->setTime(14, 0), 'normal'],
+            ['cashier', 'تسليم عهدة الخزينة لنهاية اليوم', now()->setTime(18, 0), 'low'],
+        ] as [$who, $title, $due, $priority]) {
+            Task::query()->create(['title' => $title, 'due_at' => $due, 'remind_at' => $due->copy()->subMinutes(30), 'priority' => $priority, 'assigned_to' => $users[$who]->id, 'created_by' => $users['manager']->id]);
         }
     }
 

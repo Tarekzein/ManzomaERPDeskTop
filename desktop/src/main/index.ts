@@ -19,7 +19,11 @@ app.setName(STORAGE_APP_NAME)
 // ordinary launches keep the original stable company-data directory.
 const explicitUserData = app.commandLine.getSwitchValue('user-data-dir')
 if (explicitUserData && !isAbsolute(explicitUserData)) throw new Error('--user-data-dir must be an absolute path.')
-app.setPath('userData', explicitUserData || join(app.getPath('appData'), BRAND.dataFolder))
+// Source (dev) runs keep their own folder and a test keychain, so they never read
+// or change the installed app's companies, license or Keychain entries.
+const devDefault = !app.isPackaged && !explicitUserData
+if (devDefault && process.platform === 'darwin') app.commandLine.appendSwitch('use-mock-keychain')
+app.setPath('userData', explicitUserData || join(app.getPath('appData'), devDefault ? `${BRAND.dataFolder}-dev` : BRAND.dataFolder))
 
 // One copy of the app per user: a second launch focuses the current permitted
 // surface (both windows count as one application) without revealing the ERP.

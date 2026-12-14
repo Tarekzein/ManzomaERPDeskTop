@@ -10,6 +10,7 @@ use App\Modules\Finance\Models\Voucher;
 use App\Modules\Finance\Services\ChequeService;
 use App\Modules\Finance\Services\JournalService;
 use App\Modules\Finance\Services\VoucherService;
+use App\Modules\Parties\Models\Party;
 use App\Support\ApiController;
 use App\Support\BusinessException;
 use App\Support\Money;
@@ -251,6 +252,11 @@ class TreasuryController extends ApiController
             return;
         }
         $this->allow('vouchers.manage');
+        // Money moves only with customers or suppliers this user may see.
+        if (! empty($data['party_id'])) {
+            $party = Party::query()->findOrFail($data['party_id']);
+            abort_unless(($party->is_customer && $this->can('customers.view')) || ($party->is_supplier && $this->can('suppliers.view')), 403, __('erp.forbidden'));
+        }
     }
 
     private function validatedVoucher(Request $request): array

@@ -5,6 +5,7 @@ import { api } from '@/lib/api'
 import { useWorkspace } from '@/store/workspace'
 import { useCan } from '@/store/session'
 import { nameOf, useT } from '@/store/prefs'
+import { useAdvanced } from '@/store/simple'
 import { MENU, QUICK_ACTIONS, menuItemVisible } from './routes'
 import { Modal } from '@/components/Dialogs'
 
@@ -20,6 +21,7 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const t = useT()
   const allowed = useCan()
   const open = useWorkspace((s) => s.open)
+  const advanced = useAdvanced()
   const [term, setTerm] = useState('')
   const [remote, setRemote] = useState<Entry[]>([])
   const [active, setActive] = useState(0)
@@ -28,9 +30,9 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
   const [retry, setRetry] = useState(0)
 
   const screens = useMemo<Entry[]>(() => {
-    const items = [...QUICK_ACTIONS, ...MENU.flatMap((g) => g.items)].filter((i) => menuItemVisible(i, allowed))
+    const items = [...QUICK_ACTIONS, ...MENU.flatMap((g) => g.items)].filter((i) => menuItemVisible(i, allowed) && (advanced || !i.advanced))
     return [...new Map(items.map(item => [item.path, item])).values()].map((i) => ({ key: i.path + i.en, label: t(i.ar, i.en), icon: i.icon, path: i.path }))
-  }, [allowed, t])
+  }, [allowed, t, advanced])
 
   useEffect(() => {
     const q = term.trim()
