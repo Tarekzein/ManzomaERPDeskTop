@@ -8,6 +8,15 @@ export interface LicenseClaims {
   company_assignment?: {id: string; name: string; mode: 'online' | 'offline'; host_device_id?: string | null} | null;
   offline_companies: { id: string; name: string; registered?: boolean }[]; online_companies: string[]; max_devices: number; max_companies: number;
 }
+/** A grant for one company that is valid on any computer: made only for a private customer build. */
+export interface PortableClaims { v: 1; kind: 'portable'; issuer: string; license_id: string; customer_name: string; status: 'active'; mode: 'offline'; company: { id: string; name: string }; issued_at: number; expires_at: number }
+export function verifyPortable(envelope: LicenseEnvelope, publicKey: string[], now = Date.now()): PortableClaims {
+  if (!envelope || typeof envelope.payload !== 'string' || typeof envelope.signature !== 'string' || !publicKey.some(key => verify('RSA-SHA256', Buffer.from(envelope.payload), createPublicKey(key), Buffer.from(envelope.signature, 'base64url')))) throw new Error('The license signature is invalid.')
+  const claims = JSON.parse(Buffer.from(envelope.payload, 'base64url').toString('utf8')) as PortableClaims
+  if (claims.v !== 1 || claims.kind !== 'portable' || claims.status !== 'active' || claims.mode !== 'offline' || !/^[a-f0-9-]{36}$/i.test(claims.company?.id ?? '') || typeof claims.company.name !== 'string') throw new Error('The license contents are invalid.')
+  if (!Number.isFinite(claims.issued_at) || !Number.isFinite(claims.expires_at) || claims.issued_at * 1000 > now + 300000 || claims.expires_at * 1000 <= now) throw new Error('The license has expired or the computer date is incorrect.')
+  return claims
+}
 export const fingerprint = (publicKey: string) => createHash('sha256').update(publicKey).digest('hex')
 export function verifyLicense(envelope: LicenseEnvelope, publicKey: string | string[], deviceId: string, machineHash: string, now = Date.now(), allowExpired = false, allowInactive = false): LicenseClaims {
   if (!envelope || typeof envelope.payload !== 'string' || typeof envelope.signature !== 'string' || !(Array.isArray(publicKey) ? publicKey : [publicKey]).some(key => verify('RSA-SHA256', Buffer.from(envelope.payload), createPublicKey(key), Buffer.from(envelope.signature, 'base64url')))) throw new Error('The license signature is invalid.')

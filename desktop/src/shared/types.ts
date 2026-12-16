@@ -117,8 +117,12 @@ export interface PrivacyState {
   veil: boolean
 }
 
+/** A company shipped inside a customer build, waiting for its first start. */
+/** automatic: a single-computer copy licensed without activation, set up without asking. */
+export interface StarterStatus { pending: boolean; name?: string; canActivate?: boolean; started?: boolean; automatic?: boolean }
+
 export interface LicenseStatus {
-  required: boolean; valid: boolean; error?: string; customerName?: string; expiresAt?: string;
+  required: boolean; valid: boolean; error?: string; customerName?: string; expiresAt?: string; portable?: boolean;
   mode?: 'online' | 'offline' | 'hybrid'; offlineSlots?: number; companies?: number; devices?: number; issuer?: string;
   localCompanies?: number; unusedLocalSlots?: number; unconfirmedLocalCompanies?: number;
   lastCompanyConfirmation?: string; companySyncFailed?: boolean;
@@ -211,6 +215,9 @@ export interface ErpBridge {
     close(): Promise<void>
     testServer(url: string): Promise<{ ok: boolean; message?: string; companies?: { slug: string; name: string }[] }>
     joinLan(invitation: string): Promise<CompanyProfile>
+    starterStatus(): Promise<StarterStatus>
+    starterSetUp(): Promise<CompanyProfile>
+    starterSkip(): Promise<void>
   }
   lan: {
     status(): Promise<{ enabled: boolean; urls: string[]; port: number }>

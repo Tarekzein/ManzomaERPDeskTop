@@ -4,6 +4,7 @@ namespace App\Modules\Core\Http\Controllers;
 
 use App\Modules\Core\Services\DynamicFormService;
 use App\Modules\Core\Services\NumberingService;
+use App\Modules\Finance\Services\FiscalService;
 use App\Modules\Inventory\Models\Category;
 use App\Modules\Inventory\Models\Product;
 use App\Modules\Inventory\Models\ProductUnit;
@@ -25,8 +26,8 @@ class ImportController extends ApiController
 {
     private const COLUMNS = [
         'products' => ['code', 'name', 'type', 'category_code', 'unit', 'barcode', 'sale_price', 'min_sale_price', 'purchase_price', 'reorder_level', 'vat_rate', 'track_batches', 'track_serials'],
-        'customers' => ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'credit_limit', 'payment_terms_days', 'subject_to_wht'],
-        'suppliers' => ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'payment_terms_days', 'subject_to_wht'],
+        'customers' => ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'credit_limit', 'payment_terms_days', 'subject_to_wht', 'notes', 'opening_balance', 'opening_date'],
+        'suppliers' => ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'payment_terms_days', 'subject_to_wht', 'notes', 'opening_balance', 'opening_date'],
     ];
 
     public function template(string $entity)
@@ -43,6 +44,7 @@ class ImportController extends ApiController
         $this->allow($entity === 'products' ? 'products.manage' : "{$entity}.manage");
         $rows = $request->hasFile('file') ? $this->readCsv($request->file('file')->getRealPath()) : (array) $request->input('rows', []);
         abort_if(count($rows) > 5000, 422, __('erp.import_too_many_rows'));
+        set_time_limit(600);
 
         $created = 0;
         $updated = 0;
@@ -182,11 +184,14 @@ class ImportController extends ApiController
             'credit_limit' => 'nullable|numeric|min:0',
             'payment_terms_days' => 'nullable|integer|min:0|max:365',
             'subject_to_wht' => 'nullable',
+            'notes' => 'nullable|string|max:5000',
+            'opening_balance' => 'nullable|numeric',
+            'opening_date' => 'nullable|date_format:Y-m-d',
         ])->validate();
         $flag = $entity === 'customers' ? 'is_customer' : 'is_supplier';
         $party = ! empty($data['code']) ? Party::query()->withTrashed()->where('code', $data['code'])->first() : null;
         $isNew = ! $party;
-        $attributes = collect($data)->except(['code', 'subject_to_wht', 'credit_limit', 'payment_terms_days'])->filter(fn ($v) => $v !== null && $v !== '')->all() + [
+        $attributes = collect($data)->except(['code', 'subject_to_wht', 'credit_limit', 'payment_terms_days', 'opening_balance', 'opening_date'])->filter(fn ($v) => $v !== null && $v !== '')->all() + [
             $flag => true,
             'payment_terms_days' => (int) ($data['payment_terms_days'] ?? 0),
             'subject_to_wht' => in_array(strtolower((string) ($data['subject_to_wht'] ?? '')), ['1', 'yes', 'true', 'نعم'], true),
@@ -196,6 +201,10 @@ class ImportController extends ApiController
         }
         if ($isNew) {
             $party = Party::query()->create($attributes + ['code' => $data['code'] ?? $numbers->code($entity === 'customers' ? 'customer' : 'supplier'), 'kind' => $entity === 'customers' ? 'individual' : 'company']);
+            // Only for new records, so importing the same file again never posts twice.
+            if (! empty($data['opening_balance'])) {
+                app(FiscalService::class)->partyOpening($party, (float) $data['opening_balance'], $data['opening_date'] ?? now()->toDateString());
+            }
         } else {
             $party->restore();
             $party->update($attributes);

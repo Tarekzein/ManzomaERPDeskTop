@@ -2,6 +2,7 @@
 
 namespace App\Control\Services;
 
+use App\Control\Models\CompanyMigration;
 use App\Control\Models\License;
 use App\Control\Models\LicensedCompany;
 use App\Control\Models\LicensedDevice;
@@ -359,6 +360,37 @@ class LicenseService
             $license->increment('revision');
             $device->update(['status' => 'active']);
             $this->audit($license->id, 'device.restored', ['device_id' => $device->id]);
+        });
+    }
+
+    /**
+     * Irreversible operator action: forgets a revoked device and the local companies registered on it, so
+     * their capacity is free at once and the computer can be registered again. Online companies are kept.
+     */
+    public function deleteDevice(LicensedDevice $device): void
+    {
+        DB::connection('control')->transaction(function () use ($device) {
+            $license = License::whereKey($device->license_id)->lockForUpdate()->firstOrFail();
+            $device = LicensedDevice::whereKey($device->id)->lockForUpdate()->firstOrFail();
+            if ($device->status !== 'revoked') {
+                $this->fail('Revoke the device before deleting it.');
+            }
+            $local = $device->companies()->where('mode', 'offline')->pluck('name', 'id');
+            $ids = $local->keys()->all();
+            if (CompanyMigration::where(fn ($q) => $q->where('device_id', $device->id)->orWhereIn('licensed_company_id', $ids))->whereNotIn('state', ['committed', 'cancelled'])->exists()) {
+                $this->fail('Finish or cancel moving this device’s company online before deleting the device.');
+            }
+            $db = DB::connection('control');
+            LicensedDevice::whereIn('company_id', $ids)->update(['company_id' => null]);
+            CompanyMigration::whereIn('licensed_company_id', $ids)->update(['licensed_company_id' => null]);
+            CompanyMigration::where('device_id', $device->id)->update(['device_id' => null]);
+            $db->table('company_registrations')->where('device_id', $device->id)->update(['device_id' => null]);
+            $db->table('device_nonces')->where('device_id', $device->id)->delete();
+            LicensedCompany::whereKey($ids)->delete();
+            $device->companies()->update(['device_id' => null]);
+            $device->delete();
+            $license->increment('revision');
+            $this->audit($license->id, 'device.deleted', ['device_id' => $device->id, 'name' => $device->name] + ($ids ? ['deleted_companies' => $local->implode('، ')] : []));
         });
     }
 

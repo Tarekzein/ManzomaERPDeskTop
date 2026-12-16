@@ -47,6 +47,9 @@ const api: ErpBridge = {
     close: () => ipcRenderer.invoke('profiles:close'),
     testServer: (url) => ipcRenderer.invoke('profiles:test-server', url),
     joinLan: invitation => ipcRenderer.invoke('profiles:join-lan', invitation),
+    starterStatus: () => ipcRenderer.invoke('profiles:starter-status'),
+    starterSetUp: () => ipcRenderer.invoke('profiles:starter-set-up'),
+    starterSkip: () => ipcRenderer.invoke('profiles:starter-skip'),
   },
   lan: {
     status: () => ipcRenderer.invoke('lan:status'),

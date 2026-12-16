@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 const fixture = vi.hoisted(() => ({ root: '', encrypt: async (value: string) => Buffer.from(value) }))
 vi.mock('electron', () => ({ safeStorage: { isAsyncEncryptionAvailable: async () => true, getSelectedStorageBackend: () => 'test_keychain', encryptStringAsync: (value: string) => fixture.encrypt(value), decryptStringAsync: async (value: Buffer) => ({ result: value.toString(), shouldReEncrypt: false }) } }))
-vi.mock('../src/main/paths', () => ({ paths: { userData: () => fixture.root } }))
+vi.mock('../src/main/paths', () => ({ paths: { userData: () => fixture.root, starter: () => '' } }))
 import { drafts } from '../src/main/drafts'
 beforeAll(() => { fixture.root = mkdtempSync(join(tmpdir(), 'manzoma-storage-test-')) })
 afterAll(() => rmSync(fixture.root, { recursive: true, force: true }))

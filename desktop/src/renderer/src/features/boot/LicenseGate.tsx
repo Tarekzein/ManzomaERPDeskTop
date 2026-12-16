@@ -1,26 +1,28 @@
 import { useCallback, useEffect, useState, useRef, type ReactNode } from 'react'
 import { Languages, ShieldCheck } from 'lucide-react'
-import type { LicenseStatus } from '@shared/types'
+import type { LicenseStatus, StarterStatus } from '@shared/types'
 import { platform } from '@/lib/platform'
 import { Button, ErrorBox, Spinner } from '@/components/ui'
 import { usePrefs, useT } from '@/store/prefs'
 import { useSession } from '@/store/session'
 import { LicenseContent } from './LicenseDialog'
 import { ReturnToGame } from '@/workspace/ReturnToGame'
+import { StarterSetup } from './StarterSetup'
 
 /** Fail closed before mounting any company, import or login UI. */
 export function LicenseGate({ children }: { children: ReactNode }) {
   const t = useT()
   const locale = usePrefs(state => state.locale)
   const [status, setStatus] = useState<LicenseStatus | null>(null)
+  const [starter, setStarter] = useState<StarterStatus | null>(null)
   const [error, setError] = useState<unknown>(null)
   const revision = useRef(0)
   const check = useCallback(async () => {
     const request = ++revision.current
     try {
-      const next = await platform.licensing.status()
+      const [next, shipped] = [await platform.licensing.status(), await platform.profiles.starterStatus()]
       if (request !== revision.current) return
-      setStatus(next); setError(null)
+      setStatus(next); setStarter(shipped); setError(null)
       if (!next.valid && useSession.getState().phase !== 'pick') await useSession.getState().close()
     } catch (failure) { if (request === revision.current) { setStatus(null); setError(failure) } }
   }, [])
@@ -32,6 +34,8 @@ export function LicenseGate({ children }: { children: ReactNode }) {
     window.addEventListener('erp:license-changed', changed)
     return () => { window.clearInterval(timer); window.removeEventListener('focus', changed); window.removeEventListener('erp:license-changed', changed) }
   }, [check])
+  // A build made for one company sets that company up before anything else.
+  if (starter?.pending && (status?.valid || starter.canActivate)) return <StarterSetup name={starter.name ?? ''} resume={Boolean(starter.started)} automatic={Boolean(starter.automatic)} onDone={() => void check()} />
   if (status?.valid) return <>{children}</>
   if (!status && !error) return <div className="grid h-full place-items-center"><div className="grid justify-items-center gap-2"><Spinner label={t('جارٍ التحقق من الترخيص…', 'Verifying your license…')} /><ReturnToGame /></div></div>
   return <main className="auth-page h-full overflow-auto p-5 sm:p-12" data-license-gate>

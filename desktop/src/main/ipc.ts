@@ -1,6 +1,7 @@
 import { userErrorMessage, httpErrorMessage } from '../shared/userError'
 import { reserveCompanyDirectory } from './companyDirectory'
 import { licensing } from './licensing'
+import { starterCompany } from './starterCompany'
 import { drafts } from './drafts'
 import { app, BrowserWindow, dialog, ipcMain, Notification, shell } from 'electron'
 import { randomUUID } from 'node:crypto'
@@ -84,7 +85,16 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle('licensing:headers', (_event, method: string, path: string) => licensing.headers(activeProfile, String(method), String(path)))
 
   // ── Company profiles ──────────────────────────────────────────────
-  handle('profiles:list', () => { licensing.assertVerified(); licensing.restoreCompanyShortcut(); return store.profiles() })
+  handle('profiles:list', () => { licensing.assertVerified(); if (!starterCompany.status().pending) licensing.restoreCompanyShortcut(); return store.profiles() })
+
+  // A customer build that carries its own company: activate and import it once.
+  handle('profiles:starter-status', () => starterCompany.status())
+  handle('profiles:starter-skip', () => { if (creatingLocalCompany) throw new Error('A company is already being created or imported. Please wait.'); starterCompany.skip() })
+  handle('profiles:starter-set-up', async () => {
+    if (creatingLocalCompany) throw new Error('A company is already being created or imported. Please wait.')
+    creatingLocalCompany = true
+    try { return await starterCompany.setUp() } finally { creatingLocalCompany = false }
+  })
 
   handle('profiles:save-server', async (_e, input: Partial<CompanyProfile>) => {
     licensing.assertVerified()

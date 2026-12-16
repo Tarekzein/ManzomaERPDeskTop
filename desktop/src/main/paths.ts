@@ -35,6 +35,11 @@ export const paths = {
     return ensure(join(this.company(id), 'backups'))
   },
 
+  /** resources/starter in a private customer build (company.zip, starter.json, license.json); '' otherwise. */
+  starter(): string {
+    return app.isPackaged ? join(process.resourcesPath, 'starter') : process.env.ERP_STARTER_DIR ?? ''
+  },
+
   /** Laravel app: bundled under resources/ when installed, the sibling folder in development. */
   backend(): string {
     if (process.env.ERP_BACKEND_DIR) return resolve(process.env.ERP_BACKEND_DIR)

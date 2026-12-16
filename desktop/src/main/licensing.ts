@@ -9,7 +9,7 @@ import { hostname } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { paths } from './paths'
 import { store } from './store'
-import { deviceProof, fingerprint, requestProof, verifyLicense, type LicenseEnvelope, type LicenseClaims } from './licenseCrypto'
+import { deviceProof, fingerprint, requestProof, verifyLicense, verifyPortable, type LicenseEnvelope, type LicenseClaims, type PortableClaims } from './licenseCrypto'
 import type { CompanyProfile, CreateLocalCompanyInput, LicenseStatus } from '../shared/types'
 import { readLanInvitation, invitationMessage, type LanInvitation } from './lanInvitation'
 
@@ -30,6 +30,16 @@ function trustedPublicKeys(): string[] {
   if (!Array.isArray(legacy) || legacy.length > 5 || legacy.some(key => typeof key !== 'string' || !key.includes('BEGIN PUBLIC KEY') || key.includes('PRIVATE KEY'))) throw new Error('Invalid issuer trust configuration.')
   return [current, ...legacy]
 }
+/** resources/starter/license.json: a private build's own company, licensed on any computer without activation. */
+const portablePath = () => join(paths.starter(), 'license.json')
+let portableCache: PortableClaims | null | undefined
+function portable(): PortableClaims | null {
+  if (portableCache === undefined) portableCache = paths.starter() && existsSync(portablePath()) && existsSync(publicKeyPath()) ? verifyPortable(JSON.parse(readFileSync(portablePath(),'utf8')),trustedPublicKeys()) : null
+  // The copy stops at expiry, like a device certificate.
+  if (portableCache && portableCache.expires_at * 1000 <= Date.now()) throw new Error('The license has expired or the computer date is incorrect.')
+  return portableCache
+}
+const onlyThisComputer = () => new Error('This copy works with its own company on this computer only.')
 function atomic(path: string, value: string) { writeFileSync(path+'.tmp',value,{mode:0o600}); renameSync(path+'.tmp',path) }
 let machine: string | null = null
 function machineHash(): string {
@@ -127,9 +137,15 @@ function accept(envelope: LicenseEnvelope, expectedIssuer?: string) {
 }
 export const licensing = {
   required, publicKeyPath, certificatePath, initialize: initializeIdentity,
-  assertVerified(): void { if (required()) claims() },
+  assertVerified(): void { if (required() && !portable()) claims() },
+  portable(): boolean { try { return Boolean(portable()) } catch { return false } },
   restoreCompanyShortcut(): void {
     if (!required() || store.profiles().length) return
+    const grant = portable()
+    if (grant) {
+      if (existsSync(join(paths.userData(),'companies',grant.company.id,'company.sqlite'))) store.upsertProfile({id:grant.company.id,name:grant.company.name,mode:'local',createdAt:new Date().toISOString()})
+      return
+    }
     const c = claims(), assigned = c.company_assignment
     if (assigned?.mode === 'offline' && assigned.host_device_id === c.device_id && existsSync(join(paths.userData(),'companies',assigned.id,'company.sqlite'))) {
       store.upsertProfile({id:assigned.id,name:assigned.name,mode:'local',createdAt:new Date().toISOString()})
@@ -138,6 +154,12 @@ export const licensing = {
   status(): LicenseStatus {
     if (!required()) return { required:false,valid:true }
     try {
+      const grant = portable()
+      if (grant) {
+        const local = existsSync(join(paths.userData(),'companies',grant.company.id,'company.sqlite')) ? 1 : 0
+        return {required:true,valid:true,portable:true,customerName:grant.customer_name,expiresAt:new Date(grant.expires_at*1000).toISOString(),mode:'offline',offlineSlots:1,companies:1,devices:1,issuer:grant.issuer,
+          assignment:{id:grant.company.id,name:grant.company.name,mode:'offline',host_device_id:null},localCompanies:local,unusedLocalSlots:1-local,unconfirmedLocalCompanies:0}
+      }
       const c = claims()
       const local = c.offline_companies.filter(company => store.profile(company.id) || existsSync(join(paths.userData(),'companies',company.id,'company.sqlite')))
       let sync: { lastSuccess?: string; failed?: boolean } = {}
@@ -156,6 +178,7 @@ export const licensing = {
     return {device_id:id,public_key:device.publicKey,machine_hash:machineHash(),name:hostname().slice(0,120) || 'Desktop',platform:process.platform,app_version:app.getVersion(),existing_companies:[...existing].map(([id,name])=>({id,name})),proof:deviceProof(device.privateKey,id,machineHash())}
   },
   async activate(url: string, key: string) {
+    if (portable()) throw new Error('This copy is already licensed. No activation is needed.')
     const { issuer, key: secret } = activationDetails(url,key)
     // Do not consume central allowance if this build cannot verify the returned grant.
     if (!existsSync(publicKeyPath())) throw new Error('This desktop build needs the issuer public key. Contact your administrator.')
@@ -169,6 +192,7 @@ export const licensing = {
     return this.status()
   },
   async registerServerCompany(input: CreateLocalCompanyInput): Promise<CompanyProfile> {
+    if (portable()) throw onlyThisComputer()
     const c = claims(), issuer = authority(c.issuer)
     if (c.company_assignment) throw new Error('Each device can use only one company. Use another licensed device for a different company.')
     if (c.mode === 'offline') throw new Error('This license does not permit online companies.')
@@ -190,23 +214,28 @@ export const licensing = {
     return profile
   },
   import(contents: string) { if (!existsSync(certificatePath())) throw new Error('Connect to the internet and activate this device first.'); if (contents.length > 1000000) throw new Error('License file is too large.'); accept(JSON.parse(contents)); return this.status() },
-  async refresh() { const c = claims(true), issuer = authority(c.issuer); const envelope = await post(issuer+'/api/licensing/refresh',{},signHeaders('POST','/api/licensing/refresh')); accept(envelope,issuer); return this.status() },
+  async refresh() { if (portable()) return this.status(); const c = claims(true), issuer = authority(c.issuer); const envelope = await post(issuer+'/api/licensing/refresh',{},signHeaders('POST','/api/licensing/refresh')); accept(envelope,issuer); return this.status() },
   async open(profile: CompanyProfile) {
     if (!required()) return
+    const grant = portable()
+    if (grant) { if (profile.mode !== 'local' || profile.id !== grant.company.id) throw onlyThisComputer(); return }
     if (profile.mode === 'server') { await this.refresh(); const c = claims(); if (authority(profile.serverUrl!) !== authority(c.issuer) || c.company_assignment?.mode !== 'online' || c.company_assignment.id !== (profile.company || 'default') || c.mode === 'offline') throw new Error('This server company is not assigned to your license.') }
     else if (profile.mode === 'lan') this.assertLan(profile)
     else { const c = claims(); if (c.mode === 'online' || c.company_assignment?.id !== profile.id || c.company_assignment.host_device_id !== c.device_id || !c.offline_companies.some(company=>company.id === profile.id)) throw new Error('This local company is not assigned to your offline license. Ask the administrator to update its company allowance, then activate again while connected.') }
   },
   assertLan(profile: CompanyProfile): void {
+    if (portable()) throw onlyThisComputer()
     const c = claims(), assigned = c.company_assignment
     if (!assigned || assigned.mode !== 'offline' || assigned.id !== profile.company || assigned.host_device_id !== profile.hostDeviceId || !profile.tlsFingerprint) throw new Error('This computer is not authorized for the shared company. Connect to the internet and pair it again.')
   },
   async assignOnline(company: string): Promise<void> {
     if (!required()) return
+    if (portable()) throw onlyThisComputer()
     const c = claims(), issuer = authority(c.issuer)
     accept(await post(issuer+'/api/licensing/company-assignment',{mode:'online',company},signHeaders('POST','/api/licensing/company-assignment')),issuer)
   },
   async joinLan(input: string): Promise<CompanyProfile> {
+    if (portable()) throw onlyThisComputer()
     const c = claims(), invite = readLanInvitation(input.trim(),trustedPublicKeys(),c)
     if (c.company_assignment && (c.company_assignment.mode !== 'offline' || c.company_assignment.id !== invite.company)) throw new Error('Each device can use only one company. Use another licensed device for a different company.')
     if (c.company_assignment?.host_device_id === c.device_id) throw new Error('This computer already hosts the company. Open its local company instead.')
@@ -216,13 +245,14 @@ export const licensing = {
     return {id:'lan-'+invite.company,name:invite.name,mode:'lan',serverUrl:invite.url,company:invite.company,hostDeviceId:host.device_id,tlsFingerprint:invite.tlsFingerprint,createdAt:new Date().toISOString()}
   },
   invitation(url: string, company: CompanyProfile, tlsFingerprint: string): string {
+    if (portable()) throw onlyThisComputer()
     const c = claims()
     if (c.company_assignment?.id !== company.id || c.company_assignment.host_device_id !== c.device_id || company.mode !== 'local') throw new Error('Only the main computer can share this company.')
     const data: Omit<LanInvitation,'signature'> = {url,company:company.id,name:company.name,tlsFingerprint,host:certificate()}
     return 'MZLAN1.'+Buffer.from(JSON.stringify({...data,signature:sign('RSA-SHA256',Buffer.from(invitationMessage(data)),identity().privateKey).toString('base64url')})).toString('base64url')
   },
   async syncLocalCompanies(force = false): Promise<void> {
-    if (!required()) return
+    if (!required() || portable()) return
     if (syncPromise) return syncPromise
     if (!force && Date.now()-lastSyncAttempt < 300000) return
     const c = claims()
@@ -245,6 +275,8 @@ export const licensing = {
   },
   async reserveLocalCompanyId(): Promise<string | undefined> {
     if (!required()) return undefined
+    const grant = portable()
+    if (grant) return this.newCompanyId()
     const c = claims()
     if (c.mode === 'online') throw new Error('This license does not permit offline companies.')
     if (c.company_assignment && (c.company_assignment.mode !== 'offline' || c.company_assignment.host_device_id !== c.device_id)) throw new Error('Each device can use only one company. Use another licensed device for a different company.')
@@ -268,6 +300,12 @@ export const licensing = {
   },
   newCompanyId(): string | undefined {
     if (!required()) return undefined
+    const grant = portable()
+    if (grant) {
+      // The licensed company only, imported once: a second company needs an ordinary license.
+      if (existsSync(join(paths.userData(),'companies',grant.company.id,'company.sqlite')) || store.profile(grant.company.id) || store.profiles().length) throw new Error('Each device can use only one company. Use another licensed device for a different company.')
+      return grant.company.id
+    }
     const c = claims()
     if (c.mode === 'online') throw new Error('This license does not permit offline companies.')
     const slot = c.offline_companies.find(company=>!existsSync(join(paths.userData(),'companies',company.id)) && !store.profile(company.id))
@@ -277,6 +315,8 @@ export const licensing = {
   headers(profile: CompanyProfile | null, method: string, path: string): Record<string,string> {
     if (!required()) return {}
     if (!profile) throw new Error('Open a licensed company first.')
+    const grant = portable()
+    if (grant) { if (profile.mode !== 'local' || profile.id !== grant.company.id) throw new Error('Company is not licensed.'); return {} }
     const c = claims()
     if (profile.mode === 'lan') { this.assertLan(profile); return {...signHeaders(method,path,profile.company ?? ''),'X-Offline-Certificate':Buffer.from(JSON.stringify(certificate())).toString('base64url')} }
     if (profile.mode === 'local') { if (!c.offline_companies.some(x=>x.id === profile.id)) throw new Error('Company is not licensed.'); return {} }
@@ -285,6 +325,7 @@ export const licensing = {
   },
   /** Signed JSON request from this device to its license authority (company conversion endpoints). */
   async authorityRequest<T = any>(method: string, path: string, body?: unknown, timeout = 30000): Promise<T> {
+    if (portable()) throw onlyThisComputer()
     const c = claims(true), issuer = authority(c.issuer)
     const response = await fetch(issuer+path,{method,headers:{'X-Locale':store.prefs().locale,Accept:'application/json',...(body === undefined ? {} : {'Content-Type':'application/json'}),...signHeaders(method,path)},body:body === undefined ? undefined : JSON.stringify(body),signal:AbortSignal.timeout(timeout),redirect:'error'})
     let data: any = null
@@ -305,6 +346,7 @@ export const licensing = {
   /** Install a certificate returned by a conversion commit (same issuer checks as activation). */
   acceptCertificate(envelope: LicenseEnvelope): void { const c = claims(true); accept(envelope, c.issuer) },
   context(): { deviceId: string; issuer: string; mode: LicenseClaims['mode']; assignment: LicenseClaims['company_assignment'] } {
+    if (portable()) throw onlyThisComputer()
     const c = claims(true)
     return { deviceId: c.device_id, issuer: authority(c.issuer), mode: c.mode, assignment: c.company_assignment }
   },
@@ -313,7 +355,7 @@ export const licensing = {
    * a local or LAN profile whose company is now assigned online is replaced with the server company.
    */
   async discoverConversion(profile: CompanyProfile, refresh = true): Promise<CompanyProfile | null> {
-    if (!required() || profile.mode === 'server') return null
+    if (!required() || profile.mode === 'server' || portable()) return null
     if (refresh) {
       // A short, best-effort refresh: offline LAN work continues on the signed certificate.
       try { const c = claims(true), issuer = authority(c.issuer); accept((await postResult(issuer+'/api/licensing/refresh',{},signHeaders('POST','/api/licensing/refresh'),3000)).certificate,issuer) } catch { /* keep current certificate */ }
@@ -323,9 +365,10 @@ export const licensing = {
     if (!assigned || assigned.mode !== 'online' || !companyKey || assigned.id !== 'company_'+companyKey.replace(/-/g,'').toLowerCase()) return null
     return { id: randomUUID(), name: assigned.name || profile.name, mode: 'server', serverUrl: authority(c.issuer), company: assigned.id, createdAt: new Date().toISOString() }
   },
-  serverHeaders(url: string): Record<string,string> { if (!required()) return {}; const c = claims(); if (authority(url) !== authority(c.issuer)) throw new Error('Connect to the licensed server.'); return signHeaders('GET','/api/system/companies') },
+  serverHeaders(url: string): Record<string,string> { if (!required()) return {}; if (portable()) throw onlyThisComputer(); const c = claims(); if (authority(url) !== authority(c.issuer)) throw new Error('Connect to the licensed server.'); return signHeaders('GET','/api/system/companies') },
   localEnvironment(profileId: string): NodeJS.ProcessEnv {
     if (!required()) return {ERP_CONTROL_ENABLED:'false',ERP_LICENSE_ENFORCE:'false'}
+    if (portable()) return {ERP_CONTROL_ENABLED:'false',ERP_LICENSE_ENFORCE:'true',ERP_OFFLINE_CERTIFICATE:portablePath(),ERP_LICENSE_PUBLIC_KEY:publicKeyPath(),ERP_LICENSE_LEGACY_PUBLIC_KEYS:legacyPublicKeysPath(),ERP_LICENSE_COMPANY_ID:profileId}
     const c = claims()
     return {ERP_CONTROL_ENABLED:'false',ERP_LICENSE_ENFORCE:'true',ERP_OFFLINE_CERTIFICATE:certificatePath(),ERP_LICENSE_PUBLIC_KEY:publicKeyPath(),ERP_LICENSE_LEGACY_PUBLIC_KEYS:legacyPublicKeysPath(),ERP_LICENSE_COMPANY_ID:profileId,ERP_LICENSE_DEVICE_ID:c.device_id,ERP_LICENSE_MACHINE_HASH:machineHash()}
   },

@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Control\Http\EnforceLicense;
+use App\Control\Models\CompanyMigration;
 use App\Control\Models\ControlAdmin;
 use App\Control\Models\License;
 use App\Control\Models\LicensedCompany;
@@ -270,6 +271,25 @@ class LicensingTest extends TestCase
         $this->assertSame(1, LicensedCompany::count());
     }
 
+    public function test_raising_the_company_limit_lets_a_replacement_main_computer_start(): void
+    {
+        $svc = app(LicenseService::class);
+        $license = $this->license(['max_companies' => 1, 'max_devices' => 10, 'expires_at' => now()->addYears(7)->toDateTimeString()]);
+        foreach ([1, 2] as $n) {
+            $svc->allocate($license, $this->device($n), 0, true);
+        }
+        [$wrong, $right] = [LicensedDevice::findOrFail($this->device(1)['device_id']), LicensedDevice::findOrFail($this->device(2)['device_id'])];
+        $svc->reserveOffline($wrong, (string) Str::uuid());
+        try {
+            $svc->reserveOffline($right, (string) Str::uuid());
+            $this->fail('The single company slot must stay with the first computer.');
+        } catch (ValidationException) {
+        }
+        $svc->save($this->data(['max_companies' => 2, 'max_devices' => 10, 'expires_at' => $license->expires_at->toDateTimeString()]), $license->fresh());
+        $svc->reserveOffline($right->fresh(), (string) Str::uuid());
+        $this->assertSame(2, $license->companies()->count());
+    }
+
     public function test_offline_slots_and_online_companies_use_one_shared_limit(): void
     {
         $license = $this->license();
@@ -373,6 +393,27 @@ class LicensingTest extends TestCase
         $this->travelBack();
         $envelope['payload'] .= 'a';
         file_put_contents($this->keydir.'/certificate.json', json_encode($envelope));
+        $this->getJson('/api/licensed-probe')->assertForbidden();
+    }
+
+    public function test_portable_license_opens_only_its_own_company_on_any_computer_and_never_over_the_lan(): void
+    {
+        $company = (string) Str::uuid();
+        $grant = ['v' => 1, 'kind' => 'portable', 'issuer' => 'https://erp.test', 'license_id' => 'fixture', 'customer_name' => 'Filter company', 'status' => 'active', 'mode' => 'offline', 'company' => ['id' => $company, 'name' => 'Filter company'], 'issued_at' => now()->timestamp, 'expires_at' => now()->addYear()->timestamp];
+        file_put_contents($this->keydir.'/license.json', json_encode(app(LicenseSigner::class)->sign($grant)));
+        // Any computer: no device id or machine hash is configured at all.
+        config(['licensing.enforce' => true, 'licensing.offline_certificate' => $this->keydir.'/license.json', 'licensing.device_id' => null, 'licensing.machine_hash' => null, 'licensing.company_id' => $company]);
+        $this->getJson('/api/licensed-probe')->assertOk();
+        $this->getJson('/api/licensed-probe', ['X-Manzoma-LAN' => '1'])->assertForbidden();
+        config(['licensing.company_id' => (string) Str::uuid()]);
+        $this->getJson('/api/licensed-probe')->assertForbidden();
+        config(['licensing.company_id' => $company]);
+        $this->travel(13)->months();
+        $this->getJson('/api/licensed-probe')->assertForbidden();
+        $this->travelBack();
+        $forged = app(LicenseSigner::class)->sign($grant);
+        $forged['payload'] = LicenseSigner::encode(json_encode(['company' => ['id' => (string) Str::uuid()]] + $grant));
+        file_put_contents($this->keydir.'/license.json', json_encode($forged));
         $this->getJson('/api/licensed-probe')->assertForbidden();
     }
 
@@ -900,6 +941,74 @@ class LicensingTest extends TestCase
             $page->mountAction(TestAction::make('details')->table($record));
             $this->assertStringContainsString('Filter company', $page->getMountedActionModalHtml());
         }
+    }
+
+    public function test_deleting_a_device_frees_everything_it_held_and_lets_the_computer_register_again(): void
+    {
+        $svc = app(LicenseService::class);
+        $license = $this->license(['max_companies' => 2, 'max_devices' => 2]);
+        $other = $this->license(['customer_name' => 'Next customer', 'max_companies' => 1, 'max_devices' => 1]);
+        $svc->allocate($license, $this->device(1), 0, true);
+        $svc->allocate($license, $this->device(2), 0, true);
+        [$main, $staff] = [LicensedDevice::findOrFail($this->device(1)['device_id']), LicensedDevice::findOrFail($this->device(2)['device_id'])];
+        $local = (string) Str::uuid();
+        $svc->reserveOffline($main, $local);
+        $svc->confirmOffline($main, [['id' => $local, 'name' => 'Local company']]);
+        $svc->assignCompany($staff, 'offline', $local);
+        $company = LicensedCompany::firstOrFail();
+        $svc->bindOnline($license, 'default');
+        DB::connection('control')->table('device_nonces')->insert(['device_id' => $main->id, 'nonce' => 'used', 'expires_at' => now()->addMinute()]);
+        DB::connection('control')->table('company_registrations')->insert(['id' => (string) Str::uuid(), 'license_id' => $license->id, 'device_id' => $main->id, 'slug' => 'default', 'name' => 'Online', 'input_hash' => 'x', 'status' => 'ready']);
+        $conversion = CompanyMigration::create(['id' => (string) Str::uuid(), 'license_id' => $license->id, 'licensed_company_id' => $company->id, 'device_id' => $main->id, 'source_company_key' => $local, 'company_name' => 'Local company', 'destination_slug' => 'company_x', 'state' => 'failed', 'chunk_bytes' => 1]);
+
+        foreach (['active device' => fn () => null, 'unfinished conversion' => fn () => $svc->revokeDevice($main)] as $reason => $prepare) {
+            $prepare();
+            try {
+                $svc->deleteDevice($main->fresh());
+                $this->fail('Expected rejection: '.$reason);
+            } catch (ValidationException) {
+            }
+            $this->assertSame(2, LicensedDevice::count());
+            $this->assertSame(2, LicensedCompany::count());
+        }
+        $conversion->update(['state' => 'cancelled']);
+        $revision = $license->fresh()->revision;
+        $svc->deleteDevice($main->fresh());
+
+        $this->assertNull(LicensedDevice::find($main->id));
+        $this->assertSame(['online'], LicensedCompany::pluck('mode')->all());
+        $this->assertNull($staff->fresh()->company_id);
+        $this->assertNull($conversion->fresh()->device_id);
+        $this->assertNull($conversion->fresh()->licensed_company_id);
+        $this->assertSame(1, DB::connection('control')->table('company_registrations')->whereNull('device_id')->count());
+        $this->assertGreaterThan($revision, $license->fresh()->revision);
+        $this->assertSame('Local company', LicenseEvent::where('event', 'device.deleted')->firstOrFail()->details['deleted_companies']);
+
+        // The same computer starts over on another license, with a new company.
+        $claims = app(LicenseSigner::class)->verify($svc->activate($other->id.'.'.$other->activation_secret, $this->device(1), '127.0.0.1'));
+        $this->assertSame($other->id, $claims['license_id']);
+        $this->assertNull($claims['company_assignment']);
+        $svc->reserveOffline(LicensedDevice::findOrFail($main->id), (string) Str::uuid());
+        $this->assertSame(1, $other->companies()->count());
+    }
+
+    public function test_deleting_a_device_needs_the_typed_word(): void
+    {
+        $operator = $this->controlOperator();
+        $license = $this->license();
+        $svc = app(LicenseService::class);
+        $svc->allocate($license, $this->device(), 0, false);
+        $device = LicensedDevice::firstOrFail();
+        $action = TestAction::make('deletePermanently')->table($device);
+        Livewire::test(ListDevices::class)->assertActionHidden($action);
+        $svc->revokeDevice($device);
+        foreach (['', 'حذف', 'delete it'] as $word) {
+            Livewire::test(ListDevices::class)->callAction($action, data: ['confirmation' => $word])->assertHasActionErrors(['confirmation']);
+            $this->assertSame(1, LicensedDevice::count());
+        }
+        Livewire::test(ListDevices::class)->callAction($action, data: ['confirmation' => 'Delete '])->assertHasNoActionErrors();
+        $this->assertSame(0, LicensedDevice::count());
+        $this->assertSame($operator->id, LicenseEvent::where('event', 'device.deleted')->firstOrFail()->actor_id);
     }
 
     public function test_administrator_management_preserves_passwords_and_prevents_lockout(): void

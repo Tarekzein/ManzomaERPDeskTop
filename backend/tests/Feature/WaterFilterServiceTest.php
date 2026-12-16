@@ -123,6 +123,18 @@ class WaterFilterServiceTest extends TestCase
         $this->postJson('/api/service-visits/'.$visit->id.'/complete', ['completed_on' => MaintenanceService::today()])->assertForbidden();
     }
 
+    public function test_followups_can_start_from_a_chosen_date(): void
+    {
+        $this->travelTo(Carbon::parse('2026-05-10 12:00:00', 'Africa/Cairo'));
+        [$unit] = $this->installed();
+        $due = $unit->schedules()->first()->next_due_on;
+        $this->actingAs($this->admin)->putJson('/api/settings', ['values' => ['maintenance.followups_from' => 'soon']])->assertUnprocessable();
+        $this->putJson('/api/settings', ['values' => ['maintenance.followups_from' => $due->copy()->addDay()->toDateString()]])->assertOk();
+        $this->assertSame(0, app(MaintenanceService::class)->scan()['created']);
+        $this->putJson('/api/settings', ['values' => ['maintenance.followups_from' => $due->toDateString()]])->assertOk();
+        $this->assertSame(1, app(MaintenanceService::class)->scan()['created']);
+    }
+
     public function test_pausing_and_resuming_restores_one_current_followup(): void
     {
         $this->travelTo(Carbon::parse('2026-05-10 12:00:00', 'Africa/Cairo'));

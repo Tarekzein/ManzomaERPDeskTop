@@ -345,6 +345,53 @@ Documents folders before copying the final DMGs into `dist`, following
 [Apple QA1940](https://developer.apple.com/library/archive/qa/qa1940/_index.html). User company
 folders and original source assets are not cleaned by this hook.
 
+## Build a private Windows copy that already contains a company
+
+Use this to deliver the program to one customer with their old records inside. `Script/output/` and
+`Script/build/` hold private customer data and are ignored by git.
+
+```bash
+# 1. Old Word cards and Excel sheets → import files, plus review.csv (what to check by hand).
+python3 -m pip install xlrd
+python3 Script/convert_mostafa_data.py
+
+# 2. Import files → a checked company backup, and the administrator's first password.
+python3 Script/build_company.py
+
+# 3. Save the customer's MZ1 activation key in Script/build/activation-key.txt, then:
+cd desktop && npm run dist:win -- --starter=../Script/build
+```
+
+For a customer with one computer, sign a licence that needs no activation and no internet instead
+of saving a key: `python3 Script/portable_license.py --license-id <id> --expires 2033-12-31T21:59:59Z`.
+It writes `Script/build/license.json`, signed with the issuer key and valid only for that company, on
+any computer. The program then sets the company up by itself on first start; sharing with staff
+computers and moving online are not available in that copy. Keep `license.json` between rebuilds so
+a reinstall opens the same data.
+
+The installer is written to `Script/build/installer/`, never to `desktop/dist/`. On its first start it
+activates the computer (one internet connection) and imports the company by itself; if it is
+interrupted it continues on the next start. Without `activation-key.txt` it asks for the key first.
+A computer that already has a company is never touched. The installer carries customer data and a
+key: give it only to that customer and do not upload it to the public downloads page. Use it on the
+main computer only; staff computers use the normal installer and join over the LAN.
+
+Pressing the start button binds the license's company to that computer. To free it (wrong computer,
+replaced computer, or after a trial), open `/control` → Devices, revoke the device, then choose
+**Delete device permanently** and type `delete`. Its seat and local company registration are released
+at once; online companies are kept. A computer that still holds a local company registers it again
+when it is activated, so clear the app's data folder on it before using it for another company.
+
+The import files also work on their own from **Settings → Import data**. Besides the usual columns:
+
+- Customers and suppliers: `notes`, `opening_balance`, `opening_date`. The balance is posted only
+  when the row creates the account.
+- Customer filters: `stage.<key>` accepts one date or every past date separated by `|`, and
+  `visit_notes` accepts `YYYY-MM-DD=text|YYYY-MM-DD=text`.
+
+`maintenance.followups_from` (Settings → maintenance) makes follow-ups start from a chosen day, so
+years of old due dates do not become thousands of tasks. Empty means every due date, as before.
+
 ## Try the installed online and offline modes
 
 ### 1. Start the issuer/server and issue a test key

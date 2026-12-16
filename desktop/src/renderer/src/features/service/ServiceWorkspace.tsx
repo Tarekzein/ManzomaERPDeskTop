@@ -148,6 +148,23 @@ function ServiceEditor({ kind, initial, onClose }: { kind: Kind; initial?: any; 
   return <LoadedServiceEditor key={`${detail.data?.data?.updated_at ?? ''}`} kind={kind} record={detail.data?.data ?? initial} onClose={onClose} />
 }
 
+const EVENT_NAMES: Record<string, [string, string]> = { installation: ['تركيب', 'Installation'], correction: ['تصحيح', 'Correction'], return: ['مرتجع', 'Return'] }
+
+/** One line per visit day: what was replaced and what was written down. */
+function UnitHistory({ unit }: { unit: any }) {
+  const t = useT()
+  const days = new Map<string, { done: string[]; notes: string[] }>()
+  for (const event of unit.events) {
+    const day = days.get(event.event_on) ?? { done: [], notes: [] }
+    const stage = unit.schedules?.find((item: any) => item.id === event.schedule_id)
+    const name = [EVENT_NAMES[event.kind] && t(...EVENT_NAMES[event.kind]), stage && t(stage.label_ar, stage.label_en)].filter(Boolean).join(': ')
+    if (name) day.done.push(name)
+    if (event.notes) day.notes.push(event.notes)
+    days.set(event.event_on, day)
+  }
+  return <details><summary className="cursor-pointer">{t('سجل الصيانة', 'Maintenance history')} ({days.size})</summary><div className="max-h-[320px] overflow-auto"><table className="ledger"><thead><tr><th>{t('التاريخ', 'Date')}</th><th>{t('ما تم', 'Work done')}</th><th>{t('ملاحظات', 'Notes')}</th></tr></thead><tbody>{[...days].sort(([a], [b]) => b.localeCompare(a)).map(([date, day]) => <tr key={date}><td className="num">{date}</td><td>{day.done.join('، ')}</td><td>{day.notes.join(' — ')}</td></tr>)}</tbody></table></div></details>
+}
+
 function LoadedServiceEditor({ kind, record, onClose }: { kind: Kind; record?: any; onClose: () => void }) {
   const t = useT()
   const lookups = useSession((s) => s.lookups)
@@ -228,6 +245,7 @@ function LoadedServiceEditor({ kind, record, onClose }: { kind: Kind; record?: a
       {kind === 'units' && record?.installed_on && can('service.manage') && <Field label={t('حالة الجهاز', 'Unit status')}><Select value={String(values.status)} options={['active', 'paused', 'retired', 'returned'].map((value) => ({ value, label: t(...serviceLabel(value)) }))} onChange={(event) => set({ status: event.target.value })} /></Field>}
       {kind === 'units' && record?.schedules?.length > 0 && can('service.settings') && <ScheduleCorrection unit={record} onSaved={onClose} />}
       {kind === 'units' && record?.schedules && <table className="ledger"><thead><tr><th>{t('المرحلة', 'Stage')}</th><th>{t('آخر استبدال', 'Last replacement')}</th><th>{t('الاستحقاق القادم', 'Next due')}</th></tr></thead><tbody>{record.schedules.map((stage: any) => <tr key={stage.id}><td>{t(stage.label_ar, stage.label_en)}</td><td>{stage.last_replaced_on}</td><td>{stage.next_due_on}</td></tr>)}</tbody></table>}
+      {kind === 'units' && record?.events?.length > 0 && <UnitHistory unit={record} />}
       {kind === 'visits' && <>
         <details><summary className="cursor-pointer muted">{t('الصور والتوقيع', 'Photos and signed report')}</summary><Sheet title={t('المرفقات', 'Attachments')} bodyClassName="grid gap-3 p-3">
           {!final && <>{[false, true].map((signature) => <Field key={String(signature)} label={signature ? t('رفع توقيع / تقرير موقع', 'Upload signature / signed report') : t('رفع صورة الزيارة', 'Upload visit photo')}><Input type="file" accept={signature ? '.pdf,image/png,image/jpeg,image/webp' : 'image/png,image/jpeg,image/webp'} disabled={busy} onChange={async (event) => {

@@ -62,6 +62,22 @@ class MaintenanceService
             'visit_id' => $visitId, 'actor_id' => auth()->id(), 'notes' => $reason, 'changes' => ['old' => $old, 'new' => $schedule->only(['last_replaced_on', 'next_due_on', 'cycle_number'])]]);
     }
 
+    /**
+     * Replacements made before the company used the system: one event per date,
+     * and the schedule continues from the latest one.
+     *
+     * @param  array<int, string>  $dates  Y-m-d
+     */
+    public function importHistory(UnitStageSchedule $schedule, array $dates): void
+    {
+        $dates = collect($dates)->unique()->sort()->values();
+        $last = $dates->last();
+        abort_if(! $last || $last > self::today(), 422, 'Invalid replacement date.');
+        MaintenanceEvent::query()->insert($dates->map(fn ($date) => ['unit_id' => $schedule->unit_id, 'schedule_id' => $schedule->id, 'kind' => 'history',
+            'event_on' => $date, 'actor_id' => auth()->id(), 'created_at' => now(), 'updated_at' => now()])->all());
+        $schedule->update(['last_replaced_on' => $last, 'next_due_on' => $this->nextDue($last, $schedule->interval_count, $schedule->interval_unit), 'cycle_number' => $schedule->cycle_number + $dates->count()]);
+    }
+
     public function suspend(CustomerUnit $unit, string $status): void
     {
         $unit->update(['status' => $status]);
@@ -81,10 +97,13 @@ class MaintenanceService
         $settings = app(SettingsService::class);
         $before = (int) $settings->get('maintenance.reminder_days', 7);
         $overdue = (int) $settings->get('maintenance.overdue_days', 7);
+        // A company that brings years of history starts its follow-ups from a chosen day; older ones stay in the overdue list.
+        $from = $settings->get('maintenance.followups_from');
         $candidate = User::query()->where('is_active', true)->find($settings->get('maintenance.owner_id'));
         $eligible = fn ($user) => $user && $user->can('service.manage') && $user->can('service.view_all');
         $owner = ($eligible($candidate) ? $candidate : User::query()->where('is_active', true)->whereHas('roles', fn ($q) => $q->whereIn('name', ['service_coordinator', 'admin']))->orderBy('id')->get()->first($eligible))?->id;
         UnitStageSchedule::query()->where('paused', false)->whereNotNull('next_due_on')->where('next_due_on', '<=', Carbon::parse($today)->addDays($before)->toDateString())
+            ->when($from, fn ($q) => $q->where('next_due_on', '>=', $from))
             ->whereHas('unit', fn ($q) => $q->where('status', 'active'))->orderBy('id')->chunkById(200, function ($rows) use ($today, $owner, $overdue, &$created, &$updated) {
                 foreach ($rows as $row) {
                     DB::transaction(function () use ($row, $today, $owner, $overdue, &$created, &$updated) {

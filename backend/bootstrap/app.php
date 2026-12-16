@@ -127,6 +127,11 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
 if ($storage) {
     $app->useStoragePath($storage);
+    // Laravel only accepts "/" and "\" as absolute, so on Windows the APP_*_CACHE files ("C:\...")
+    // would be looked up inside the install folder and no local company could start.
+    if (preg_match('/^[a-z]:/i', $storage, $drive)) {
+        $app->addAbsoluteCachePathPrefix($drive[0]);
+    }
 }
 
 return $app;

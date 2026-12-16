@@ -23,7 +23,7 @@ class SettingsController extends ApiController
         'sales.require_salesperson', 'tax.wht_threshold', 'tax.default_vat_id', 'inventory.allow_negative',
         'inventory.expiry_alert_days', 'security.idle_lock_minutes', 'print.receipt_header', 'print.receipt_footer',
         'print.show_logo', 'print.show_qr',
-        'maintenance.reminder_days', 'maintenance.overdue_days', 'maintenance.owner_id', 'inventory.alert_owner_id',
+        'maintenance.reminder_days', 'maintenance.overdue_days', 'maintenance.followups_from', 'maintenance.owner_id', 'inventory.alert_owner_id',
     ];
 
     public function index(SettingsService $settings)
@@ -60,6 +60,7 @@ class SettingsController extends ApiController
             'print\.show_logo' => ['sometimes', 'boolean'], 'print\.show_qr' => ['sometimes', 'boolean'],
             'maintenance\.reminder_days' => ['sometimes', 'integer', 'between:0,365'],
             'maintenance\.overdue_days' => ['sometimes', 'integer', 'between:1,365'],
+            'maintenance\.followups_from' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
             'maintenance\.owner_id' => ['sometimes', 'nullable', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
             'inventory\.alert_owner_id' => ['sometimes', 'nullable', 'integer', Rule::exists('users', 'id')->where('is_active', true)],
         ])->validate();

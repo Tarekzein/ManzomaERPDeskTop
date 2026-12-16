@@ -22,6 +22,12 @@ class EnforceLicense
             } catch (\Throwable) {
                 abort(403, 'The offline license is invalid or expired.');
             }
+            if (($claims['kind'] ?? null) === 'portable') {
+                // A private single-computer copy: licensed for its own company on any computer, never shared on the LAN.
+                abort_unless(hash_equals((string) ($claims['company']['id'] ?? ''), (string) config('licensing.company_id')) && $request->header('X-Manzoma-LAN') !== '1', 403, 'This device or company is not licensed.');
+
+                return $next($request);
+            }
             abort_unless(in_array($claims['mode'], ['offline', 'hybrid'], true) && hash_equals($claims['device_id'], (string) config('licensing.device_id')) && hash_equals($claims['machine_hash'], (string) config('licensing.machine_hash')) && in_array(config('licensing.company_id'), array_column($claims['offline_companies'], 'id'), true), 403, 'This device or company is not licensed.');
             if ($request->header('X-Manzoma-LAN') === '1') {
                 app(OfflinePeerProof::class)->verify($request, $claims);

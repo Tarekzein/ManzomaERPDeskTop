@@ -14,10 +14,10 @@ export type ImportEntity = 'products' | 'customers' | 'suppliers' | 'customer-un
 type Entity = ImportEntity
 
 const COLUMNS: Record<Entity, string[]> = {
-  'customer-units': ['unit_code', 'customer_code', 'product_code', 'profile_name', 'profile_version', 'serial_number', 'address', 'purchased_on', 'installed_on', 'warranty_starts_on', 'warranty_ends_on', 'notes'],
+  'customer-units': ['unit_code', 'customer_code', 'product_code', 'profile_name', 'profile_version', 'serial_number', 'address', 'purchased_on', 'installed_on', 'warranty_starts_on', 'warranty_ends_on', 'notes', 'visit_notes'],
   products: ['code', 'name', 'type', 'category_code', 'unit', 'barcode', 'sale_price', 'min_sale_price', 'purchase_price', 'reorder_level', 'vat_rate', 'track_batches', 'track_serials'],
-  customers: ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'credit_limit', 'payment_terms_days', 'subject_to_wht'],
-  suppliers: ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'payment_terms_days', 'subject_to_wht'],
+  customers: ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'credit_limit', 'payment_terms_days', 'subject_to_wht', 'notes', 'opening_balance', 'opening_date'],
+  suppliers: ['code', 'name', 'phone', 'mobile', 'email', 'city', 'address', 'tax_number', 'payment_terms_days', 'subject_to_wht', 'notes', 'opening_balance', 'opening_date'],
 }
 
 /**
@@ -96,14 +96,14 @@ export function ImportDialog({ entity, onClose }: { entity: Entity; onClose: () 
         </div>
       ) : (
         <div className="grid gap-3">
-          <p className="muted m-0 text-[13px]">{entity === 'customer-units' ? t('احفظ الملف بصيغة CSV UTF-8 واربط الأعمدة. الأكواد المستوردة سابقاً تُتخطى؛ التاريخ المختلف يحتاج مراجعة ولا يُستبدل تلقائياً.', 'Save as CSV UTF-8 and map the columns. Identical prior imports are skipped; different history requires review and is never overwritten automatically.') : t('احفظ الملف من Excel بصيغة "CSV UTF-8". الصف الأول أسماء الأعمدة كما في النموذج. الصفوف التي لها كود موجود تُحدّث، والباقي يُضاف.', 'Save from Excel as "CSV UTF-8". The first row holds the column names from the template. Rows whose code exists are updated; the rest are added.')}</p>
+          <p className="muted m-0 text-[13px]">{entity === 'customer-units' ? t('احفظ الملف بصيغة CSV UTF-8 واربط الأعمدة. الأكواد المستوردة سابقاً تُتخطى؛ التاريخ المختلف يحتاج مراجعة ولا يُستبدل تلقائياً.', 'Save as CSV UTF-8 and map the columns. Identical prior imports are skipped; different history requires review and is never overwritten automatically.') : t('احفظ الملف من Excel بصيغة "CSV UTF-8". الصف الأول أسماء الأعمدة كما في النموذج. الصفوف التي لها كود موجود تُحدّث، والباقي يُضاف. الرصيد الافتتاحي يُسجل للحسابات الجديدة فقط.', 'Save from Excel as "CSV UTF-8". The first row holds the column names from the template. Rows whose code exists are updated; the rest are added. Opening balances are recorded for new accounts only.')}</p>
           <div className="flex items-center gap-3">
             <Button disabled={busy} icon={FileUp} onClick={pick}>{t('اختيار ملف', 'Choose file')}</Button>
             {file && <span className="num muted">{file} · {rows.length} {t('صف', 'rows')}</span>}
           </div>
           {missingName && <div className="neg text-[13px]">{t('اربط الأعمدة المطلوبة: ', 'Map the required columns: ')}{required.join(', ')}</div>}
           {rows.length > 0 && <details><summary>{t('ربط أعمدة الملف', 'Map file columns')}</summary><div className="grid gap-3 py-3 sm:grid-cols-2">{columns.map(column => <label key={column} className="field"><span>{column}{required.includes(column) ? ' *' : ''}</span><select className="select" value={Object.hasOwn(mapping, column) ? mapping[column] : (headers.includes(column) ? column : '')} onChange={event => setMapping(old => ({ ...old, [column]: event.target.value }))}><option value="">{t('غير مرتبط', 'Not mapped')}</option>{headers.map(header => <option key={header} value={header}>{header}</option>)}</select></label>)}</div></details>}
-          {entity === 'customer-units' && <p className="muted">{t('استخدم أكواد العملاء والأصناف الموجودة. أعمدة stage.مفتاح_المرحلة تسجل آخر استبدال فعلي بصيغة YYYY-MM-DD. اترك التاريخ المجهول فارغاً للمراجعة؛ لا تُدخل تاريخاً افتراضياً.', 'Use existing customer/product codes. Columns named stage.STAGE_KEY hold actual last replacement dates as YYYY-MM-DD. Leave unknown dates blank for review; do not invent dates.')}</p>}
+          {entity === 'customer-units' && <p className="muted">{t('استخدم أكواد العملاء والأصناف الموجودة. أعمدة stage.مفتاح_المرحلة تسجل آخر استبدال فعلي بصيغة YYYY-MM-DD، أو كل التواريخ مفصولة بعلامة |. اترك التاريخ المجهول فارغاً للمراجعة؛ لا تُدخل تاريخاً افتراضياً.', 'Use existing customer/product codes. Columns named stage.STAGE_KEY hold actual last replacement dates as YYYY-MM-DD, or every past date separated by |. Leave unknown dates blank for review; do not invent dates.')}</p>}
           {unknown.length > 0 && <div className="text-[13px]" style={{ color: 'var(--amber)' }}>{t('أعمدة سيتم تجاهلها', 'Columns that will be ignored')}: <span className="num">{unknown.join(', ')}</span></div>}
           {rows.length > 0 && (
             <div className="max-h-[320px] overflow-auto sheet">

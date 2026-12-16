@@ -47,7 +47,7 @@ export function LicenseContent({ onVerified }: { onVerified?: () => void }) {
         </div>}
         {status.error && <small className="error">{userErrorMessage(status.error, locale)}</small>}
       </div>}
-      <fieldset disabled={busy} className="m-0 grid min-w-0 gap-4 border-0 p-0">
+      {status?.portable ? <p className="m-0 muted">{t('هذه النسخة مفعّلة لشركتها على هذا الكمبيوتر ولا تحتاج إلى مفتاح تفعيل.', 'This copy is licensed for its company on this computer and needs no activation key.')}</p> : <fieldset disabled={busy} className="m-0 grid min-w-0 gap-4 border-0 p-0">
         <div className="grid gap-3">
           <h3 className="m-0 text-[14px] font-semibold">{t('الصق المفتاح وفعّل التطبيق', 'Paste your key and activate')}</h3>
           <p className="m-0 text-[13px] muted">{t('اتصل بالإنترنت للتفعيل أول مرة. إذا كان ترخيصك يدعم الأوفلاين، يمكنك بعدها استخدام التطبيق دون إنترنت حتى تاريخ انتهاء الترخيص.', 'Connect to the internet for initial activation. If your license includes offline use, you can then work without internet until the license expires.')}</p>
@@ -59,6 +59,6 @@ export function LicenseContent({ onVerified }: { onVerified?: () => void }) {
           <summary className="cursor-pointer text-[12px] muted">{t('لديك مفتاح من إصدار سابق؟', 'Using a key from an earlier version?')}</summary>
           <div className="mt-3"><Field label={t('عنوان خادم الترخيص للمفاتيح القديمة فقط', 'License server address for legacy keys only')}><Input dir="ltr" type="url" value={server} onChange={event => setServer(event.target.value)} /></Field></div>
         </details>
-      </fieldset>
+      </fieldset>}
   </div>
 }

@@ -383,7 +383,9 @@ historical approximations, not invented real times.
    signed by the new key. Automatic desktop updates remain a separate feature.
 5. For a lost/replaced computer, revoke its online access. Its existing offline reservation remains
    occupied through its signed expiry. Activate a replacement only within the shared device/company
-   capacity or an explicitly changed license; do not delete reservations to bypass limits.
+   capacity or an explicitly changed license. To free the capacity earlier or register the same
+   computer again, use **Delete device permanently** on the revoked device. A computer that did not
+   refresh its license after being revoked can keep working offline until its signed expiry.
 
 Device identity, remembered tokens, company keys and drafts use asynchronous OS encryption. Old
 company keys are re-encrypted with the same plaintext key; an unreadable existing key is an error,

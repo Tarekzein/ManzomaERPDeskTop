@@ -6,6 +6,7 @@ use App\Modules\Core\Services\DynamicFormService;
 use App\Modules\Inventory\Models\Product;
 use App\Modules\Parties\Models\Party;
 use App\Modules\Service\Models\CustomerUnit;
+use App\Modules\Service\Models\MaintenanceEvent;
 use App\Modules\Service\Models\MaintenanceProfile;
 use App\Modules\Service\Models\PartyAddress;
 use App\Modules\Service\Services\CustomerUnitService;
@@ -24,6 +25,7 @@ class UnitImportController extends ApiController
         $this->allow('service.manage');
         $this->allow('service.view_all');
         $this->allow('customers.view');
+        set_time_limit(600);
         $data = $request->validate(['rows' => 'required|array|min:1|max:2000', 'rows.*' => 'array', 'dry_run' => 'sometimes|boolean']);
         $result = ['created' => 0, 'updated' => 0, 'skipped' => 0, 'errors' => [], 'preview' => [], 'dry_run' => $request->boolean('dry_run')];
         DB::beginTransaction();
@@ -33,7 +35,7 @@ class UnitImportController extends ApiController
                     $row = collect($raw)->filter(fn ($value) => $value !== '' && $value !== null)->sortKeys()->all();
                     $hash = hash('sha256', json_encode($row, JSON_THROW_ON_ERROR));
                     $entry = DB::transaction(function () use ($row, $hash) {
-                        $fields = Validator::make($row, ['unit_code' => 'required|string|max:50', 'customer_code' => 'required|string', 'product_code' => 'required|string', 'profile_name' => 'required|string', 'profile_version' => 'nullable|integer|min:1', 'serial_number' => 'nullable|string|max:100', 'address' => 'nullable|string|max:1000', 'purchased_on' => 'nullable|date_format:Y-m-d|before_or_equal:'.MaintenanceService::today(), 'installed_on' => 'nullable|date_format:Y-m-d|before_or_equal:'.MaintenanceService::today(), 'warranty_starts_on' => 'nullable|date_format:Y-m-d', 'warranty_ends_on' => 'nullable|date_format:Y-m-d', 'notes' => 'nullable|string|max:4000'])->validate();
+                        $fields = Validator::make($row, ['unit_code' => 'required|string|max:50', 'customer_code' => 'required|string', 'product_code' => 'required|string', 'profile_name' => 'required|string', 'profile_version' => 'nullable|integer|min:1', 'serial_number' => 'nullable|string|max:100', 'address' => 'nullable|string|max:1000', 'purchased_on' => 'nullable|date_format:Y-m-d|before_or_equal:'.MaintenanceService::today(), 'installed_on' => 'nullable|date_format:Y-m-d|before_or_equal:'.MaintenanceService::today(), 'warranty_starts_on' => 'nullable|date_format:Y-m-d', 'warranty_ends_on' => 'nullable|date_format:Y-m-d', 'notes' => 'nullable|string|max:4000', 'visit_notes' => 'nullable|string|max:20000'])->validate();
                         $party = Party::where('code', $fields['customer_code'])->where('is_customer', true)->first();
                         $product = Product::where('code', $fields['product_code'])->lockForUpdate()->first();
                         abort_unless($party && $product, 422, __('Customer or product code was not found.'));
@@ -64,11 +66,18 @@ class UnitImportController extends ApiController
                             if (! str_starts_with($key, 'stage.')) {
                                 continue;
                             }
-                            Validator::make(['date' => $value], ['date' => 'required|date_format:Y-m-d|before_or_equal:'.MaintenanceService::today()])->validate();
-                            abort_unless(! empty($fields['installed_on']) && $value >= $fields['installed_on'], 422, __('Stage history needs a known installation date and cannot precede it.'));
+                            // One date, or the full history separated by "|".
+                            $dates = array_map('trim', explode('|', (string) $value));
+                            $this->validateHistory($dates, $fields['installed_on'] ?? null);
                             $schedule = $unit->schedules()->where('stage_key', substr($key, 6))->first();
                             abort_unless($schedule, 422, __('Unknown stage key in imported history.'));
-                            $maintenance->replace($schedule, $value, null, 'correction', __('Imported actual replacement history.'));
+                            $maintenance->importHistory($schedule, $dates);
+                        }
+                        // "2026-08-15=text|2026-11-20=text": what else was done on a visit.
+                        foreach (array_filter(explode('|', $fields['visit_notes'] ?? '')) as $entry) {
+                            [$date, $text] = array_map('trim', array_pad(explode('=', $entry, 2), 2, ''));
+                            $this->validateHistory([$date], $fields['installed_on'] ?? null);
+                            MaintenanceEvent::query()->insert(['unit_id' => $unit->id, 'kind' => 'note', 'event_on' => $date, 'actor_id' => auth()->id(), 'notes' => mb_substr($text, 0, 2000), 'created_at' => now(), 'updated_at' => now()]);
                         }
                         $custom = [];
                         $definitions = collect(app(DynamicFormService::class)->fields('customer-units'))->keyBy('key');
@@ -111,5 +120,12 @@ class UnitImportController extends ApiController
         }
 
         return response()->json($result);
+    }
+
+    /** @param  array<int, string>  $dates */
+    private function validateHistory(array $dates, ?string $installedOn): void
+    {
+        Validator::make(['dates' => $dates], ['dates.*' => 'required|date_format:Y-m-d|before_or_equal:'.MaintenanceService::today()])->validate();
+        abort_unless($installedOn && min($dates) >= $installedOn, 422, __('Stage history needs a known installation date and cannot precede it.'));
     }
 }

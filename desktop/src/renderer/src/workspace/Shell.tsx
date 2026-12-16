@@ -183,7 +183,7 @@ function Topbar({ onSearch }: { onSearch: () => void }) {
         {quickActions.length > 0 && <MenuButton aria-label={t('جديد', 'New')} className="new-action" icon={Plus} variant="primary" items={quickActions.map(action => ({ label: t(action.ar, action.en), icon: action.icon, onSelect: () => open(action.path, { origin: 'global' }) }))}><span>{t('جديد', 'New')}</span></MenuButton>}
         {can('service.view') && (
           <Button variant="ghost" icon={Bell} onClick={() => open('/service/due')} aria-label={agenda > 0 ? t(`مواعيد الصيانة: ${agenda}`, `Maintenance reminders: ${agenda}`) : t('مواعيد الصيانة', 'Maintenance reminders')} title={t('مواعيد الصيانة', 'Maintenance reminders')} className="relative">
-            {agenda > 0 && <span className="num absolute -top-0.5 -end-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: 'var(--red)' }}>{agenda}</span>}
+            {agenda > 0 && <span className="num absolute -top-0.5 -end-0.5 grid h-4 min-w-4 place-items-center rounded-full px-1 text-[10px] font-bold text-white" style={{ background: 'var(--red)' }}>{agenda > 99 ? '99+' : agenda}</span>}
           </Button>
         )}
         <MenuButton
@@ -257,9 +257,14 @@ function useReminders() {
     const poll = async () => {
       try {
         const agenda = await api.get('/crm/agenda')
-        for (const task of agenda.reminders as any[]) {
-          if (seen.has(task.id)) continue
-          seen.add(task.id)
+        const fresh = (agenda.reminders as any[]).filter(task => !seen.has(task.id))
+        fresh.forEach(task => seen.add(task.id))
+        if (fresh.length > 5 && !(usePrivacy.getState().enabled && usePrivacy.getState().concealed)) {
+          // Many at once (the first scan of the day): one message, not one per task.
+          const text = tr(`${fresh.length} متابعة تحتاج مراجعة`, `${fresh.length} follow-ups to review`)
+          void platform.notify(tr('تذكير متابعة', 'Follow-up reminder'), text)
+          toast(tr('تذكير متابعة', 'Follow-up reminder'), { description: text, action: { label: tr('فتح الأجندة', 'Open agenda'), onClick: () => useWorkspace.getState().open('/crm/agenda') } })
+        } else for (const task of fresh) {
           // Concealed (game visible or behind the gate): suppress, and do not
           // queue private reminder text to replay on return. The agenda keeps it.
           if (usePrivacy.getState().enabled && usePrivacy.getState().concealed) continue

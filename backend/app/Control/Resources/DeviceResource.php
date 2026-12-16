@@ -84,6 +84,18 @@ class DeviceResource extends Resource
                 ->visible(fn ($record) => $record->status === 'active')->action(fn ($record) => app(LicenseService::class)->revokeDevice($record))->successNotificationTitle(__('control.saved')),
             Action::make('restore')->label(__('control.restore'))->requiresConfirmation()->visible(fn ($record) => $record->status === 'revoked')
                 ->action(fn ($record) => app(LicenseService::class)->restoreDevice($record))->successNotificationTitle(__('control.saved')),
+            Action::make('deletePermanently')->label(__('control.delete_device'))->icon('heroicon-o-trash')->color('danger')->requiresConfirmation()
+                ->visible(fn ($record) => $record->status === 'revoked')
+                ->modalDescription(function (LicensedDevice $record) {
+                    $local = $record->companies()->where('mode', 'offline')->pluck('name');
+
+                    return __('control.delete_device_help', ['name' => $record->name]).($local->isEmpty() ? '' : ' '.__('control.delete_device_local_help', ['companies' => $local->implode('، ')]));
+                })
+                ->schema([TextInput::make('confirmation')->label(__('control.delete_device_type'))->required()->regex('/^\s*delete\s*$/i')
+                    ->validationMessages(['required' => __('control.delete_device_type'), 'regex' => __('control.delete_device_type')])
+                    ->autocomplete(false)->extraInputAttributes(['dir' => 'ltr'])])
+                ->modalSubmitActionLabel(__('control.delete_device'))
+                ->action(fn ($record) => app(LicenseService::class)->deleteDevice($record))->successNotificationTitle(__('control.device_deleted')),
         ])->label(__('control.manage'))->button()])->headerActions([
             ControlTable::exportAction('devices', [
                 'name' => fn ($r) => $r->name, 'device_id' => fn ($r) => $r->id, 'license_customer' => fn ($r) => $r->license?->customer_name,

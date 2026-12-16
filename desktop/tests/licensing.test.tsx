@@ -8,7 +8,7 @@ import { deviceProof, fingerprint, requestProof, verifyLicense, type LicenseClai
 
 const fixture = vi.hoisted(() => ({ root: '', profiles: [] as import('../src/shared/types').CompanyProfile[] }))
 vi.mock('electron', () => ({ app: { isPackaged:false, getAppPath:()=>fixture.root, getVersion:()=> '1.0.0' }, safeStorage:{isEncryptionAvailable:()=>true,isAsyncEncryptionAvailable:async()=>true,getSelectedStorageBackend:()=> 'test_keychain',encryptString:(v:string)=>Buffer.from(v),decryptString:(v:Buffer)=>v.toString(),encryptStringAsync:async(v:string)=>Buffer.from(v),decryptStringAsync:async(v:Buffer)=>({result:v.toString(),shouldReEncrypt:false})} }))
-vi.mock('../src/main/paths', () => ({ paths:{isDev:true,userData:()=>join(fixture.root,'profile')} }))
+vi.mock('../src/main/paths', () => ({ paths:{isDev:true,userData:()=>join(fixture.root,'profile'),starter:()=>''} }))
 vi.mock('../src/main/store', () => ({ store:{ prefs:()=>({locale:'en'}), profiles:()=>fixture.profiles, profile:(id:string)=>fixture.profiles.find(p=>p.id===id), upsertProfile:(profile: import('../src/shared/types').CompanyProfile)=>{ fixture.profiles=fixture.profiles.filter(p=>p.id!==profile.id); fixture.profiles.push(profile); return profile } } }))
 vi.mock('node:child_process', async original => ({ ...await original<object>(), execFileSync:()=> '"IOPlatformUUID" = "fixture-device-identity" MachineGuid REG_SZ fixture-device-identity' }))
 import { licensing } from '../src/main/licensing'

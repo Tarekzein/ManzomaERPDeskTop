@@ -128,6 +128,39 @@ class ReleaseImprovementsTest extends TestCase
         $this->assertDatabaseCount('stock_moves', 0);
     }
 
+    public function test_unit_import_keeps_every_past_replacement_and_visit_note(): void
+    {
+        [, , $party, $profile, $filter] = $this->fixture();
+        $row = ['unit_code' => 'HISTORY-1', 'customer_code' => $party->code, 'product_code' => $filter->code, 'profile_name' => $profile->name, 'installed_on' => '2025-01-31',
+            'stage.sediment' => '2026-05-31|2025-05-01|2025-05-01', 'visit_notes' => '2025-05-01=تغيير حنفية|2026-05-31=ضغط = 60'];
+        $this->actingAs($this->admin)->postJson('/api/import/customer-units', ['rows' => [$row]])->assertOk()->assertJsonPath('created', 1)->assertJsonCount(0, 'errors');
+        $unit = CustomerUnit::where('unit_code', 'HISTORY-1')->firstOrFail();
+        $schedule = $unit->schedules()->firstOrFail();
+        $this->assertSame(['2026-05-31', '2026-08-31', 3], [$schedule->last_replaced_on->toDateString(), $schedule->next_due_on->toDateString(), (int) $schedule->cycle_number]);
+        $this->assertSame(['2025-05-01', '2026-05-31'], $unit->events()->where('kind', 'history')->orderBy('event_on')->get()->map(fn ($event) => $event->event_on->toDateString())->all());
+        $this->assertSame(['تغيير حنفية', 'ضغط = 60'], $unit->events()->where('kind', 'note')->orderBy('event_on')->pluck('notes')->all());
+        $this->postJson('/api/import/customer-units', ['rows' => [$row]])->assertJsonPath('skipped', 1);
+        foreach (['2024-12-31|2025-05-01', '2025-05-01|2027-01-01', '2025-05-01|', '2025-05-01|01/06/2025'] as $index => $dates) {
+            $this->postJson('/api/import/customer-units', ['rows' => [array_replace($row, ['unit_code' => 'BAD-'.$index, 'stage.sediment' => $dates])]])->assertJsonPath('created', 0)->assertJsonCount(1, 'errors');
+        }
+        $this->assertDatabaseMissing('customer_units', ['unit_code' => 'BAD-0']);
+    }
+
+    public function test_party_import_posts_the_opening_balance_once(): void
+    {
+        $this->fixture();
+        $row = ['code' => 'OPEN-1', 'name' => 'عميل قديم', 'notes' => 'باقي قسط', 'opening_balance' => '750.50', 'opening_date' => '2026-10-01'];
+        $this->actingAs($this->admin)->postJson('/api/import/customers', ['rows' => [$row], 'dry_run' => true])->assertOk()->assertJsonPath('created', 1)->assertJsonCount(0, 'errors');
+        $this->assertSame(0.0, $this->balance('ar'));
+        $this->postJson('/api/import/customers', ['rows' => [$row]])->assertJsonPath('created', 1)->assertJsonCount(0, 'errors');
+        $this->assertSame(750.5, $this->balance('ar'));
+        $this->assertDatabaseHas('parties', ['code' => 'OPEN-1', 'notes' => 'باقي قسط']);
+        $this->postJson('/api/import/customers', ['rows' => [$row]])->assertJsonPath('updated', 1);
+        $this->assertSame(750.5, $this->balance('ar'));
+        $this->postJson('/api/import/customers', ['rows' => [array_replace($row, ['code' => 'OPEN-2', 'opening_balance' => 'x'])]])->assertJsonCount(1, 'errors');
+        $this->assertDatabaseMissing('parties', ['code' => 'OPEN-2']);
+    }
+
     public function test_report_period_filters_and_localized_domain_failures(): void
     {
         $this->completed();

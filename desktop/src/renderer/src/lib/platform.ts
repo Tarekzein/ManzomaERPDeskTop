@@ -173,6 +173,9 @@ function webBridge(): ErpBridge {
     profiles: {
       list: async () => profiles(),
       joinLan: notDesktop,
+      starterStatus: async () => ({ pending: false }),
+      starterSetUp: notDesktop,
+      starterSkip: notDesktop,
       saveServer: async (p) => {
         const list = profiles()
         const profile: CompanyProfile = { id: p.id ?? crypto.randomUUID(), name: p.name, mode: 'server', serverUrl: (p.serverUrl ?? '').replace(/\/+$/, ''), company: p.company, createdAt: new Date().toISOString() }

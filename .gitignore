@@ -38,3 +38,8 @@ backend/public/app-assets/
 
 # Desktop installers uploaded from /control (live on the server only)
 backend/public/downloads/
+
+# Converted customer data (private)
+Script/output/
+Script/build/
+__pycache__/

@@ -50,7 +50,7 @@ export function CompanySettings({ section, onSaved }: { section: string; onSaved
   const footer = (keys: string[]) => <div className="flex justify-end px-4 pb-4">{recovery.banner}<Button variant="primary" icon={Save} loading={busy} onClick={() => save(keys)}>{onSaved ? t('حفظ ومتابعة', 'Save and continue') : t('حفظ', 'Save')}</Button></div>
 
   if (section === 'maintenance') {
-    const keys = ['maintenance.reminder_days', 'maintenance.overdue_days', 'maintenance.owner_id', 'inventory.alert_owner_id']
+    const keys = ['maintenance.reminder_days', 'maintenance.overdue_days', 'maintenance.owner_id', 'inventory.alert_owner_id', 'maintenance.followups_from']
     const people = (lookups?.users ?? []).map((user: any) => ({ value: user.id, label: user.name }))
     return <div className="grid gap-4"><AutomationStatus /><Sheet title={t('متابعة الشمعات ومسؤوليات الفريق', 'Replacement reminders and team responsibility')}>
       <p className="muted px-4 pt-4">{t('تُنشأ متابعة واحدة لكل مرحلة حتى استبدالها فعلياً. الاتصال أو حجز موعد لا يغيّر تاريخ الاستبدال.', 'One follow-up tracks each stage until actual replacement. Calling or booking does not reset its replacement date.')}</p>
@@ -59,6 +59,7 @@ export function CompanySettings({ section, onSaved }: { section: string; onSaved
         <Field label={t('تصعيد المتأخر بعد — أيام', 'Escalate overdue after — days')}><NumberInput min={1} max={365} value={v(keys[1])} onChange={value => set(keys[1], value)} /></Field>
         <Field label={t('مسؤول متابعة الصيانة', 'Maintenance follow-up owner')} hint={t('اتركه فارغاً لاختيار المنسق أو المدير المتاح.', 'Leave empty to use the available coordinator or administrator.')}><Select value={v(keys[2])} options={people} placeholder={t('تلقائي', 'Automatic')} onChange={event => set(keys[2], event.target.value ? Number(event.target.value) : null)} /></Field>
         <Field label={t('مسؤول تنبيهات المخزون', 'Low-stock alert owner')}><Select value={v(keys[3])} options={people} placeholder={t('تلقائي', 'Automatic')} onChange={event => set(keys[3], event.target.value ? Number(event.target.value) : null)} /></Field>
+        <Field label={t('إنشاء المتابعات للمواعيد من تاريخ', 'Create follow-ups for dates from')} hint={t('المواعيد الأقدم تبقى في قائمة المتأخر بدون متابعة. اتركه فارغاً لمتابعة كل المواعيد.', 'Older dates stay in the overdue list without a follow-up. Leave empty to follow up every date.')}><Input type="date" value={v(keys[4]) ?? ''} onChange={event => set(keys[4], event.target.value || null)} /></Field>
       </div>{footer(keys)}
     </Sheet></div>
   }

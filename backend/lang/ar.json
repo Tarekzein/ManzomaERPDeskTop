@@ -164,6 +164,8 @@
   "This company is not assigned to the license.": "هذه الشركة غير مخصصة للترخيص.",
   "This desktop build needs the issuer public key. Contact your administrator.": "هذا الإصدار يحتاج المفتاح العام لجهة الترخيص. تواصل مع المسؤول.",
   "This device is revoked or belongs to another license.": "هذا الجهاز ملغى أو يتبع ترخيصاً آخر.",
+  "Revoke the device before deleting it.": "ألغِ الجهاز أولاً ثم احذفه.",
+  "Finish or cancel moving this device’s company online before deleting the device.": "أكمل نقل شركة هذا الجهاز أونلاين أو ألغِه قبل حذف الجهاز.",
   "This device or company is not licensed.": "الجهاز أو الشركة غير مرخصين.",
   "This device request was already used.": "سبق استخدام طلب الجهاز هذا.",
   "This domain control cannot be a condition dependency.": "لا يمكن استخدام هذا الحقل الأساسي كشرط لحقل آخر.",
@@ -373,5 +375,7 @@
   "Attachment #:id changed while it was copied.": "تغير المرفق رقم :id أثناء نسخه.",
   "The company table \":table\" does not exist on the server.": "جدول الشركة \":table\" غير موجود على الخادم.",
   "The company field \":field\" does not exist on the server.": "حقل الشركة \":field\" غير موجود على الخادم.",
-  "Some company data has no place on the server: :details": "بعض بيانات الشركة ليس لها مكان على الخادم: :details"
+  "Some company data has no place on the server: :details": "بعض بيانات الشركة ليس لها مكان على الخادم: :details",
+  "This copy works with its own company on this computer only.": "تعمل هذه النسخة مع شركتها على هذا الكمبيوتر فقط.",
+  "This copy is already licensed. No activation is needed.": "هذه النسخة مفعّلة بالفعل ولا تحتاج إلى تفعيل."
 }
